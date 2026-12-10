@@ -888,10 +888,13 @@ try {
   try {
     $env:HORIZON_MSA_CLIENT_ID = ''
     Write-Host 'Compiling release binary (this may take several minutes on first build)...' -ForegroundColor Cyan
-    cargo build --release --bin horizon-launcher
+    # An explicit target dir: a cargo config above the checkout (the portable folder's
+    # short target dir) would otherwise put the exe somewhere else.
+    $TargetDir = Join-Path $LauncherDir 'target'
+    cargo build --release --bin horizon-launcher --target-dir $TargetDir
     if ($LASTEXITCODE -ne 0) { throw 'cargo build failed.' }
     New-Item -ItemType Directory -Path $BinDir -Force | Out-Null
-    Copy-Item -LiteralPath (Join-Path $LauncherDir 'target\\release\\horizon-launcher.exe') -Destination $OutExe -Force
+    Copy-Item -LiteralPath (Join-Path $TargetDir 'release\\horizon-launcher.exe') -Destination $OutExe -Force
     Write-Host "Success! Patched portable binary written to $OutExe" -ForegroundColor Green
   } finally {
     Pop-Location
@@ -1426,7 +1429,7 @@ git apply "$PATCH_FILE"
 
 export HORIZON_MSA_CLIENT_ID=""
 cd "$SRC_DIR/launcher"
-cargo build --release --bin horizon-launcher
+cargo build --release --bin horizon-launcher --target-dir "$SRC_DIR/launcher/target"
 
 mkdir -p "$BIN_DIR"
 cp "$SRC_DIR/launcher/target/release/horizon-launcher" "$BIN_DIR/horizon-launcher"
