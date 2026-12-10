@@ -842,7 +842,23 @@ try {
     throw 'git was not found on PATH. Install Git for Windows (https://git-scm.com) and re-run Build-Portable-Binary.bat.'
   }
   if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
-    throw 'Rust cargo was not found on PATH. Install Rust (https://rustup.rs) with MSVC C++ build tools and re-run Build-Portable-Binary.bat.'
+    Write-Host ''
+    Write-Host 'Rust was not found on this machine: the patched launcher cannot be compiled without it.' -ForegroundColor Yellow
+    Write-Host 'Install Rust from https://rustup.rs (on Windows, rustup also needs the MSVC C++ build tools).'
+    $choice = Read-Host 'Download and start the Rust installer now? [y/N]'
+    if ($choice -match '^(y|yes)$') {
+      $rustup = Join-Path $env:TEMP 'rustup-init.exe'
+      Write-Host 'Downloading rustup...' -ForegroundColor Cyan
+      Invoke-WebRequest -Uri 'https://win.rustup.rs/x86_64' -OutFile $rustup
+      Write-Host 'Starting the Rust installer. Follow its prompts, then come back here.' -ForegroundColor Cyan
+      Start-Process -FilePath $rustup -Wait
+      $env:Path = "$env:USERPROFILE\\.cargo\\bin;$env:Path"
+      if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
+        throw 'Rust was installed, but cargo is not on PATH in this window. Close it, open a new one and re-run Build-Portable-Binary.bat.'
+      }
+    } else {
+      throw 'Rust is required to build the patched launcher. Install it from https://rustup.rs and re-run Build-Portable-Binary.bat.'
+    }
   }
 
   $SandboxDir = Join-Path $PortableRoot 'sandbox'
@@ -1379,7 +1395,22 @@ PATCH_FILE="$PORTABLE_ROOT/patches/horizon-portable-offline.patch"
 BIN_DIR="$PORTABLE_ROOT/bin"
 
 command -v git >/dev/null 2>&1 || { echo "git is required." >&2; exit 1; }
-command -v cargo >/dev/null 2>&1 || { echo "Rust cargo toolchain is required." >&2; exit 1; }
+if ! command -v cargo >/dev/null 2>&1; then
+  echo "Rust was not found: the patched launcher cannot be compiled without it." >&2
+  echo "Install Rust from https://rustup.rs and re-run build-portable-binary.sh." >&2
+  printf 'Try to install Rust now with rustup? [y/N] '
+  read answer
+  case "$answer" in
+    y|Y|yes|YES)
+      curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+      . "$HOME/.cargo/env"
+      ;;
+    *)
+      exit 1
+      ;;
+  esac
+fi
+command -v cargo >/dev/null 2>&1 || { echo "cargo still not found; open a new shell and retry." >&2; exit 1; }
 
 mkdir -p "$PORTABLE_ROOT/sandbox"
 if [ ! -d "$SRC_DIR/.git" ]; then
