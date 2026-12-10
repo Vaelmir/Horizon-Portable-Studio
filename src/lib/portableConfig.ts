@@ -879,11 +879,10 @@ try {
 
   $LauncherDir = Join-Path $SrcDir 'launcher'
   Write-Host 'Applying portable & Microsoft-gate removal patch...' -ForegroundColor Cyan
-  git -C $SrcDir checkout -- launcher
-  # git apply resolves paths from the repository root: prefix the launcher subtree.
-  git -C $SrcDir apply --check --directory=launcher $PatchFile
+  git -C $SrcDir checkout -- launcher tools
+  git -C $SrcDir apply --check $PatchFile
   if ($LASTEXITCODE -ne 0) { throw 'The portable patch does not apply to this Horizon revision. Regenerate the ZIP from Horizon Portable Studio.' }
-  git -C $SrcDir apply --directory=launcher $PatchFile
+  git -C $SrcDir apply $PatchFile
   if ($LASTEXITCODE -ne 0) { throw 'Applying the portable patch failed.' }
   Push-Location $LauncherDir
   try {
@@ -1421,10 +1420,9 @@ else
 fi
 
 cd "$SRC_DIR"
-git checkout -- launcher
-# git apply resolves paths from the repository root: prefix the launcher subtree.
-git apply --check --directory=launcher "$PATCH_FILE" || { echo "The portable patch does not apply to this Horizon revision. Regenerate the ZIP from Horizon Portable Studio." >&2; exit 1; }
-git apply --directory=launcher "$PATCH_FILE"
+git checkout -- launcher tools
+git apply --check "$PATCH_FILE" || { echo "The portable patch does not apply to this Horizon revision. Regenerate the ZIP from Horizon Portable Studio." >&2; exit 1; }
+git apply "$PATCH_FILE"
 
 export HORIZON_MSA_CLIENT_ID=""
 cd "$SRC_DIR/launcher"
@@ -1581,6 +1579,17 @@ Quick Start (Linux / macOS):
       content: portableToml,
       category: 'config',
       description: 'Portable root marker, offline sandbox manifest, directory layout, and auto-prepare settings.',
+    },
+    {
+      path: `${root}/.cargo/config.toml`,
+      content: `# Cargo reads this from the launch folder: a short target dir keeps build-script
+# paths of native tools (horizon-mixins) under Windows' 260-character limit.
+# The launcher scrubs CARGO_TARGET_DIR from its environment, but not this file.
+[build]
+target-dir = "data/tmp/cargo-target"
+`,
+      category: 'config',
+      description: 'Short cargo target dir so native tool builds stay under Windows path limits.',
     },
     {
       path: `${root}/README-PORTABLE.txt`,
