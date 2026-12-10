@@ -1,6 +1,6 @@
 import { Download, Loader2 } from 'lucide-react';
 
-export type ActiveTab = 'builder' | 'tree' | 'audit' | 'guide' | 'porting';
+export type ActiveTab = 'builder' | 'tree' | 'audit' | 'guide';
 
 interface HeaderProps {
   activeTab: ActiveTab;
@@ -15,7 +15,6 @@ const NAV_ITEMS: Array<{ id: ActiveTab; label: string }> = [
   { id: 'tree', label: 'File Tree' },
   { id: 'audit', label: 'Gate Audit' },
   { id: 'guide', label: 'USB Guide' },
-  { id: 'porting', label: 'Mod Porting (.hnmod → .hmod)' },
 ];
 
 export function Header({

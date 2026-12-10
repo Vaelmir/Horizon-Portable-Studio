@@ -6,7 +6,6 @@ import { ConfigPanel } from './components/ConfigPanel.tsx';
 import { ZipInspector } from './components/ZipInspector.tsx';
 import { GateAuditView } from './components/GateAuditView.tsx';
 import { UsbGuideView } from './components/UsbGuideView.tsx';
-import { ModPortingView } from './components/ModPortingView.tsx';
 import {
   POPULAR_MINECRAFT_JARS,
   type MinecraftJarEntry,
@@ -320,8 +319,6 @@ export default function App() {
           {activeTab === 'audit' && <GateAuditView config={config} />}
 
           {activeTab === 'guide' && <UsbGuideView config={config} />}
-
-          {activeTab === 'porting' && <ModPortingView config={config} />}
         </div>
       </main>
 
