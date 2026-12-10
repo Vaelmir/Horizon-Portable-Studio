@@ -72,7 +72,7 @@ const GATE_AND_FOOTPRINT_TOGGLES: ToggleOption[] = [
   },
   {
     key: 'disableSelfUpdate',
-    label: 'Disable self-updater and GitLab polling',
+    label: 'Disable self-updater and GitHub polling',
     detail: 'Sets HORIZON_LAUNCHER_NO_SELF_UPDATE=1 for air-gapped and offline startup.',
   },
   {

@@ -449,7 +449,7 @@ export function getHostFootprintAudit(config: PortableConfig): FootprintAuditIte
       id: 'registry-updates-telemetry',
       upstreamSource: 'src/installer.rs, src/backend.rs (updates) & src/telemetry.rs',
       upstreamBehavior:
-        'Writes HKCU\\Software\\Horizon\\Launcher registry keys, desktop entries, GitLab release polls, and telemetry pings.',
+        'Writes HKCU\\Software\\Horizon\\Launcher registry keys, desktop entries, GitHub release polls, and telemetry pings.',
       hostRisk: 'Modifies host Windows registry and stalls in strictly offline environments.',
       portableMitigation:
         'Sets HORIZON_LAUNCHER_NO_SELF_UPDATE=1, HORIZON_TELEMETRY_URL=off, desktop_entry: false and ping_off: true; the portable folder never runs the Windows installer, so no registry keys or shortcuts are written.',
@@ -868,7 +868,7 @@ try {
 
   if (-not (Test-Path -LiteralPath (Join-Path $SrcDir '.git'))) {
     Write-Host 'Cloning horizon-rust/horizon into sandbox\\src-checkout...' -ForegroundColor Cyan
-    git clone --depth 1 https://gitlab.com/horizon-rust/horizon.git $SrcDir
+    git clone --depth 1 https://github.com/horizon-rust/horizon.git $SrcDir
   } else {
     Write-Host 'Fetching the latest horizon-rust/horizon main...' -ForegroundColor Cyan
     git -C $SrcDir fetch --depth 1 origin main
@@ -1416,7 +1416,7 @@ command -v cargo >/dev/null 2>&1 || { echo "cargo still not found; open a new sh
 
 mkdir -p "$PORTABLE_ROOT/sandbox"
 if [ ! -d "$SRC_DIR/.git" ]; then
-  git clone --depth 1 https://gitlab.com/horizon-rust/horizon.git "$SRC_DIR"
+  git clone --depth 1 https://github.com/horizon-rust/horizon.git "$SRC_DIR"
 else
   git -C "$SRC_DIR" fetch --depth 1 origin main
   git -C "$SRC_DIR" reset --hard FETCH_HEAD

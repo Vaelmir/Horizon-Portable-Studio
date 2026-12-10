@@ -17,7 +17,7 @@ const PORT = 3000;
 interface UpstreamReleaseSummary {
   tag: string;
   publishedAt: string;
-  source: 'gitlab-live' | 'offline-baseline';
+  source: 'github-live' | 'offline-baseline';
   assets: Array<{ name: string; sizeBytes: number }>;
 }
 
@@ -155,9 +155,9 @@ async function fetchLatestUpstream(): Promise<UpstreamReleaseSummary> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 3500);
     const res = await fetch(
-      'https://gitlab.com/api/v4/projects/horizon-rust%2Fhorizon/repository/tags?search=launcher%40&per_page=100',
+      'https://api.github.com/repos/horizon-rust/horizon/releases?per_page=100',
       {
-        headers: { Accept: 'application/json', 'User-Agent': 'horizon-portable-studio' },
+        headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'horizon-portable-studio' },
         signal: controller.signal,
       },
     );
@@ -165,23 +165,36 @@ async function fetchLatestUpstream(): Promise<UpstreamReleaseSummary> {
 
     if (res.ok) {
       const json = (await res.json()) as Array<{
-        name?: string;
-        commit?: { created_at?: string };
+        tag_name?: string;
+        published_at?: string;
+        assets?: Array<{ name?: string; size?: number }>;
       }>;
-      const latest = Array.isArray(json) ? newestLauncherTag(json) : null;
+      const releases = Array.isArray(json) ? json : [];
+      const latest = newestLauncherTag(
+        releases.map((r) => ({ name: r.tag_name, commit: { created_at: r.published_at } })),
+      );
       if (latest) {
+        const release = releases.find((r) => r.tag_name === latest.tag);
+        const assets = (release?.assets || [])
+          .filter(
+            (a): a is { name: string; size: number } =>
+              typeof a.name === 'string' && typeof a.size === 'number',
+          )
+          .slice(0, 6)
+          .map((a) => ({ name: a.name, sizeBytes: a.size }));
         const data: UpstreamReleaseSummary = {
           ...OFFLINE_BASELINE_RELEASE,
           tag: latest.tag,
           publishedAt: latest.publishedAt || OFFLINE_BASELINE_RELEASE.publishedAt,
-          source: 'gitlab-live',
+          source: 'github-live',
+          assets: assets.length > 0 ? assets : OFFLINE_BASELINE_RELEASE.assets,
         };
         cachedRelease = { data, fetchedAt: now };
         return data;
       }
     }
   } catch {
-    // Offline fallback is intentional when upstream GitLab is unreachable
+    // Offline fallback is intentional when upstream GitHub is unreachable
   }
 
   return OFFLINE_BASELINE_RELEASE;

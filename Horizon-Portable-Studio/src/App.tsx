@@ -22,7 +22,7 @@ import {
 interface UpstreamReleaseInfo {
   tag: string;
   publishedAt: string;
-  source: 'gitlab-live' | 'offline-baseline';
+  source: 'github-live' | 'offline-baseline';
 }
 
 interface DownloadReceipt {
@@ -326,7 +326,7 @@ export default function App() {
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-4 text-xs text-zinc-500 sm:px-6">
           <span>Horizon Portable Studio · Self-contained USB archive builder</span>
           <a
-            href="https://gitlab.com/horizon-rust/horizon"
+            href="https://github.com/horizon-rust/horizon"
             target="_blank"
             rel="noreferrer"
             className="font-medium text-zinc-700 hover:text-zinc-900 hover:underline"
