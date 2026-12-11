@@ -1076,7 +1076,7 @@ try {
         $ObjectsDir = Join-Path $AssetRoot 'objects'
         $Queue = [System.Collections.Generic.Queue[object]]::new()
         foreach ($Object in $Index.objects.PSObject.Properties) {
-          $Hash = $Object.Name
+          $Hash = $Object.Value.hash
           $Dest = Join-Path (Join-Path $ObjectsDir $Hash.Substring(0, 2)) $Hash
           if (-not (Test-Path -LiteralPath $Dest)) {
             $Queue.Enqueue([pscustomobject]@{ Hash = $Hash; Dest = $Dest })
@@ -1084,8 +1084,10 @@ try {
         }
         $Pending = $Queue.Count
         if ($Pending -gt 0 -and -not $Quiet) { Write-Host "Fetching $Pending Minecraft asset files..." -ForegroundColor Cyan }
+        Add-Type -AssemblyName System.Net.Http
         $Client = New-Object System.Net.Http.HttpClient
         $Done = 0
+        $Skipped = 0
         while ($Queue.Count -gt 0) {
           $Batch = @()
           while ($Batch.Count -lt 16 -and $Queue.Count -gt 0) { $Batch += $Queue.Dequeue() }
@@ -1094,14 +1096,20 @@ try {
             [pscustomobject]@{ Item = $Item; Task = $Client.GetByteArrayAsync($Url) }
           }
           foreach ($Entry in $Tasks) {
-            $Bytes = $Entry.Task.GetAwaiter().GetResult()
-            New-Item -ItemType Directory -Path (Split-Path -Parent $Entry.Item.Dest) -Force | Out-Null
-            [System.IO.File]::WriteAllBytes($Entry.Item.Dest, $Bytes)
-            $Done++
+            try {
+              $Bytes = $Entry.Task.GetAwaiter().GetResult()
+              New-Item -ItemType Directory -Path (Split-Path -Parent $Entry.Item.Dest) -Force | Out-Null
+              [System.IO.File]::WriteAllBytes($Entry.Item.Dest, $Bytes)
+              $Done++
+            } catch {
+              # The CDN no longer serves some objects the index lists: keep the rest.
+              $Skipped++
+              if (-not $Quiet) { Write-Host "Asset skipped: $($Entry.Item.Hash): $_" -ForegroundColor Yellow }
+            }
           }
           if (-not $Quiet -and $Done % 256 -lt 16) { Write-Host "Assets: $Done of $Pending..." -ForegroundColor Cyan }
         }
-        if (-not $Quiet) { Write-Host "Minecraft $McVer assets ready." -ForegroundColor Green }
+        if (-not $Quiet) { Write-Host "Minecraft $McVer assets ready ($Done files, $Skipped skipped)." -ForegroundColor Green }
       }
     }
   }
