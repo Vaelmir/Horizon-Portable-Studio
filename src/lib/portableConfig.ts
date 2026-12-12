@@ -839,7 +839,25 @@ $OutExe = Join-Path $BinDir 'horizon-launcher.exe'
 
 try {
   if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
-    throw 'git was not found on PATH. Install Git for Windows (https://git-scm.com) and re-run Build-Portable-Binary.bat.'
+    Write-Host ''
+    Write-Host 'Git was not found on this machine: the launcher source cannot be fetched without it.' -ForegroundColor Yellow
+    Write-Host 'Install Git for Windows from https://git-scm.com (winget install Git.Git).'
+    $choice = Read-Host 'Try to install Git with winget now? [y/N]'
+    if ($choice -match '^(y|yes)$') {
+      if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
+        throw 'winget was not found. Install Git from https://git-scm.com and re-run Build-Portable-Binary.bat.'
+      }
+      winget install --id Git.Git --accept-source-agreements --accept-package-agreements
+      if ($LASTEXITCODE -ne 0) {
+        throw 'The Git install did not finish. Install it from https://git-scm.com and re-run Build-Portable-Binary.bat.'
+      }
+      $env:Path = "$env:ProgramFiles\\Git\\cmd;$env:Path"
+      if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
+        throw 'Git was installed, but is not on PATH in this window. Close it, open a new one and re-run Build-Portable-Binary.bat.'
+      }
+    } else {
+      throw 'Git is required to fetch the launcher source. Install it from https://git-scm.com and re-run Build-Portable-Binary.bat.'
+    }
   }
   if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
     Write-Host ''
