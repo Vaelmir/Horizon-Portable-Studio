@@ -949,6 +949,9 @@ try {
     # An explicit target dir: a cargo config above the checkout (the portable folder's
     # short target dir) would otherwise put the exe somewhere else.
     $TargetDir = Join-Path $LauncherDir 'target'
+    # Static C runtime, as Horizon's own Windows builds use: the exe then starts on a fresh
+    # Windows without the Microsoft Visual C++ redistributable.
+    $env:RUSTFLAGS = (@($env:RUSTFLAGS, '-C target-feature=+crt-static') | Where-Object { $_ }) -join ' '
     cargo build --release --bin horizon-launcher --target-dir $TargetDir
     if ($LASTEXITCODE -ne 0) { throw 'cargo build failed.' }
     New-Item -ItemType Directory -Path $BinDir -Force | Out-Null
