@@ -861,6 +861,36 @@ try {
     }
   }
 
+  # Rust on Windows also needs the MSVC C++ linker that the Visual Studio build tools install.
+  $rustcHost = (& rustc -vV 2>$null) | Select-String '^host:'
+  if ("$rustcHost" -match 'windows-msvc') {
+    $vswhere = Join-Path "\${env:ProgramFiles(x86)}" 'Microsoft Visual Studio\\Installer\\vswhere.exe'
+    $msvc = if (Test-Path -LiteralPath $vswhere) {
+      & $vswhere -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -latest -property installationPath
+    } else {
+      ''
+    }
+    if (-not $msvc) {
+      Write-Host ''
+      Write-Host 'The MSVC C++ build tools were not found: Rust needs the link.exe they install.' -ForegroundColor Yellow
+      Write-Host 'Install "Build Tools for Visual Studio" with the Desktop development with C++ workload:'
+      Write-Host '  https://visualstudio.microsoft.com/visual-cpp-build-tools/'
+      $choice = Read-Host 'Try to install them with winget now? [y/N]'
+      if ($choice -match '^(y|yes)$') {
+        if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
+          throw 'winget was not found. Install the build tools from the link above and re-run Build-Portable-Binary.bat.'
+        }
+        winget install --id Microsoft.VisualStudio.2022.BuildTools --accept-source-agreements --accept-package-agreements --override "--wait --quiet --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+        if ($LASTEXITCODE -ne 0) {
+          throw 'The build tools install did not finish. Install them from the link above and re-run Build-Portable-Binary.bat.'
+        }
+        Write-Host 'Build tools installed. If the build still cannot find link.exe, close this window, open a new one and re-run.' -ForegroundColor Cyan
+      } else {
+        throw 'The MSVC C++ build tools are required to link the launcher. Install them and re-run Build-Portable-Binary.bat.'
+      }
+    }
+  }
+
   $SandboxDir = Join-Path $PortableRoot 'sandbox'
   if (-not (Test-Path -LiteralPath $SandboxDir)) {
     New-Item -ItemType Directory -Path $SandboxDir -Force | Out-Null
