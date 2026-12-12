@@ -841,15 +841,20 @@ try {
   if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
     Write-Host ''
     Write-Host 'Git was not found on this machine: the launcher source cannot be fetched without it.' -ForegroundColor Yellow
-    Write-Host 'Install Git for Windows from https://git-scm.com (winget install Git.Git).'
-    $choice = Read-Host 'Try to install Git with winget now? [y/N]'
+    $choice = Read-Host 'Download and install Git now? [y/N]'
     if ($choice -match '^(y|yes)$') {
-      if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
-        throw 'winget was not found. Install Git from https://git-scm.com and re-run Build-Portable-Binary.bat.'
-      }
-      winget install --id Git.Git --accept-source-agreements --accept-package-agreements
-      if ($LASTEXITCODE -ne 0) {
-        throw 'The Git install did not finish. Install it from https://git-scm.com and re-run Build-Portable-Binary.bat.'
+      if (Get-Command winget -ErrorAction SilentlyContinue) {
+        winget install --id Git.Git --accept-source-agreements --accept-package-agreements
+        if ($LASTEXITCODE -ne 0) { throw 'The Git install did not finish. Install it from https://git-scm.com and re-run Build-Portable-Binary.bat.' }
+      } else {
+        Write-Host 'Downloading Git for Windows...' -ForegroundColor Cyan
+        $release = Invoke-RestMethod -Uri 'https://api.github.com/repos/git-for-windows/git/releases/latest' -Headers @{ 'User-Agent' = 'horizon-portable-studio' }
+        $asset = $release.assets | Where-Object { $_.name -match '^Git-[\d.]+-64-bit\.exe$' } | Select-Object -First 1
+        if (-not $asset) { throw 'Could not find the Git for Windows installer. Install it from https://git-scm.com and re-run Build-Portable-Binary.bat.' }
+        $gitSetup = Join-Path $env:TEMP 'git-for-windows.exe'
+        Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $gitSetup
+        Write-Host 'Installing Git (this takes a minute)...' -ForegroundColor Cyan
+        Start-Process -FilePath $gitSetup -ArgumentList '/VERYSILENT', '/NORESTART' -Wait
       }
       $env:Path = "$env:ProgramFiles\\Git\\cmd;$env:Path"
       if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
@@ -893,14 +898,19 @@ try {
       Write-Host 'The MSVC C++ build tools were not found: Rust needs the link.exe they install.' -ForegroundColor Yellow
       Write-Host 'Install "Build Tools for Visual Studio" with the Desktop development with C++ workload:'
       Write-Host '  https://visualstudio.microsoft.com/visual-cpp-build-tools/'
-      $choice = Read-Host 'Try to install them with winget now? [y/N]'
+      $choice = Read-Host 'Download and install them now? [y/N]'
       if ($choice -match '^(y|yes)$') {
-        if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
-          throw 'winget was not found. Install the build tools from the link above and re-run Build-Portable-Binary.bat.'
-        }
-        winget install --id Microsoft.VisualStudio.2022.BuildTools --accept-source-agreements --accept-package-agreements --override "--wait --quiet --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
-        if ($LASTEXITCODE -ne 0) {
-          throw 'The build tools install did not finish. Install them from the link above and re-run Build-Portable-Binary.bat.'
+        if (Get-Command winget -ErrorAction SilentlyContinue) {
+          winget install --id Microsoft.VisualStudio.2022.BuildTools --accept-source-agreements --accept-package-agreements --override "--wait --quiet --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+          if ($LASTEXITCODE -ne 0) {
+            throw 'The build tools install did not finish. Install them from the link above and re-run Build-Portable-Binary.bat.'
+          }
+        } else {
+          Write-Host 'Downloading the Visual Studio Build Tools bootstrapper...' -ForegroundColor Cyan
+          $vsSetup = Join-Path $env:TEMP 'vs_buildtools.exe'
+          Invoke-WebRequest -Uri 'https://aka.ms/vs/17/release/vs_BuildTools.exe' -OutFile $vsSetup
+          Write-Host 'Installing the C++ build tools (several GB, this can take a while)...' -ForegroundColor Cyan
+          Start-Process -FilePath $vsSetup -ArgumentList '--wait', '--quiet', '--norestart', '--add', 'Microsoft.VisualStudio.Workload.VCTools', '--includeRecommended' -Wait
         }
         Write-Host 'Build tools installed. If the build still cannot find link.exe, close this window, open a new one and re-run.' -ForegroundColor Cyan
       } else {
