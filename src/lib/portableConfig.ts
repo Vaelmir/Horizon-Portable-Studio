@@ -481,178 +481,17 @@ function buildRustPatch(config: PortableConfig): string {
   });
 }
 
-function buildWindowsBatch(config: PortableConfig): string {
-  const safeMc = config.minecraftVersion.trim() || DEFAULT_CONFIG.minecraftVersion;
-  const { selected } = normalizeOfflineAccounts(config);
+function buildWindowsBatch(): string {
   return toCrlf(`@echo off
 setlocal EnableExtensions
 
-rem Resolve the unzipped folder path without trailing backslash
+rem One-click setup: this window prepares what is missing, builds the launcher
+rem when needed, opens it, and closes itself.
 set "PORTABLE_ROOT=%~dp0"
 if "%PORTABLE_ROOT:~-1%"=="\\" set "PORTABLE_ROOT=%PORTABLE_ROOT:~0,-1%"
 
-rem Ensure strictly local directories inside the unzipped folder
-if not exist "%PORTABLE_ROOT%\\bin" mkdir "%PORTABLE_ROOT%\\bin"
-if not exist "%PORTABLE_ROOT%\\data\\launcher\\profiles" mkdir "%PORTABLE_ROOT%\\data\\launcher\\profiles"
-if not exist "%PORTABLE_ROOT%\\data\\launcher\\minecraft\\versions" mkdir "%PORTABLE_ROOT%\\data\\launcher\\minecraft\\versions"
-if not exist "%PORTABLE_ROOT%\\data\\launcher\\minecraft\\assets" mkdir "%PORTABLE_ROOT%\\data\\launcher\\minecraft\\assets"
-if not exist "%PORTABLE_ROOT%\\data\\launcher\\minecraft\\libraries" mkdir "%PORTABLE_ROOT%\\data\\launcher\\minecraft\\libraries"
-if not exist "%PORTABLE_ROOT%\\data\\launcher\\java" mkdir "%PORTABLE_ROOT%\\data\\launcher\\java"
-if not exist "%PORTABLE_ROOT%\\data\\launcher\\server-jars" mkdir "%PORTABLE_ROOT%\\data\\launcher\\server-jars"
-if not exist "%PORTABLE_ROOT%\\data\\launcher\\logs" mkdir "%PORTABLE_ROOT%\\data\\launcher\\logs"
-if not exist "%PORTABLE_ROOT%\\data\\launcher\\crash-reports" mkdir "%PORTABLE_ROOT%\\data\\launcher\\crash-reports"
-if not exist "%PORTABLE_ROOT%\\data\\launcher\\cache" mkdir "%PORTABLE_ROOT%\\data\\launcher\\cache"
-if not exist "%PORTABLE_ROOT%\\data\\minecraft\\versions" mkdir "%PORTABLE_ROOT%\\data\\minecraft\\versions"
-if not exist "%PORTABLE_ROOT%\\data\\game\\saves" mkdir "%PORTABLE_ROOT%\\data\\game\\saves"
-if not exist "%PORTABLE_ROOT%\\data\\game\\logs" mkdir "%PORTABLE_ROOT%\\data\\game\\logs"
-if not exist "%PORTABLE_ROOT%\\data\\game\\crash-reports" mkdir "%PORTABLE_ROOT%\\data\\game\\crash-reports"
-if not exist "%PORTABLE_ROOT%\\data\\build" mkdir "%PORTABLE_ROOT%\\data\\build"
-if not exist "%PORTABLE_ROOT%\\data\\cache" mkdir "%PORTABLE_ROOT%\\data\\cache"
-if not exist "%PORTABLE_ROOT%\\data\\root-leases" mkdir "%PORTABLE_ROOT%\\data\\root-leases"
-${config.sandboxHostEnv ? `if not exist "%PORTABLE_ROOT%\\sandbox\\appdata" mkdir "%PORTABLE_ROOT%\\sandbox\\appdata"
-if not exist "%PORTABLE_ROOT%\\sandbox\\localappdata" mkdir "%PORTABLE_ROOT%\\sandbox\\localappdata"
-if not exist "%PORTABLE_ROOT%\\sandbox\\temp" mkdir "%PORTABLE_ROOT%\\sandbox\\temp"` : ''}
-
-rem Terminate any hanging or zombie Horizon processes from previous crashes
-for %%p in (Horizon-Offline.exe horizon-launcher.exe) do (
-  tasklist /FI "IMAGENAME eq %%p" 2>NUL | find /I /N "%%p" >NUL
-  if "%ERRORLEVEL%"=="0" (
-    echo [Notice] A %%p process is already running in background.
-    echo Closing previous background process to release locks...
-    taskkill /F /IM %%p /T >NUL 2>&1
-    timeout /T 1 /NOBREAK >NUL
-  )
-)
-
-rem Release stale lock files if no launcher process is running
-del /F /Q "%PORTABLE_ROOT%\\data\\migration.lock" >NUL 2>&1
-del /F /Q "%PORTABLE_ROOT%\\data\\location.lock" >NUL 2>&1
-del /F /Q "%PORTABLE_ROOT%\\data\\root-leases\\gate.lock" >NUL 2>&1
-
-rem Update data\\location.json for the current drive letter so USB drives work on any PC
-set "JSON_ROOT=%PORTABLE_ROOT:\\=\\\\%"
-(
-echo {
-echo   "version": 1,
-echo   "roots": {
-echo     "launcher": "%JSON_ROOT%\\\\data\\\\launcher",
-echo     "game": "%JSON_ROOT%\\\\data\\\\game",
-echo     "build": "%JSON_ROOT%\\\\data\\\\build"
-echo   }
-echo }
-) > "%PORTABLE_ROOT%\\data\\location.json"
-
-rem Bind all Horizon Launcher roots inside this unzipped folder
-set "HORIZON_PORTABLE_ROOT=%PORTABLE_ROOT%"
-set "HORIZON_LAUNCHER_HOME=%PORTABLE_ROOT%\\data\\launcher"
-set "HORIZON_HOME=%PORTABLE_ROOT%\\data\\game"
-set "HORIZON_LAUNCHER_LOCATION_FILE=%PORTABLE_ROOT%\\data\\location.json"
-rem Remember the real Minecraft folder before APPDATA is sandboxed, so Horizon can
-rem link the game's libraries and assets from it instead of an almost-empty folder.
-if not defined HORIZON_HOST_MINECRAFT if exist "%APPDATA%\\.minecraft" set "HORIZON_HOST_MINECRAFT=%APPDATA%\\.minecraft"
-set "HORIZON_OFFLINE_PLAYER=${selected.name}"
-rem The game reads its offline identity from this file: keep it on the selected profile.
-if not "%HORIZON_OFFLINE_PLAYER%"=="" (
-  if not exist "%PORTABLE_ROOT%\\data\\game" mkdir "%PORTABLE_ROOT%\\data\\game"
-  (echo name:%HORIZON_OFFLINE_PLAYER%)> "%PORTABLE_ROOT%\\data\\game\\horizon-player.txt"
-)
-
-${config.sandboxHostEnv ? `rem Confine app data inside ./sandbox (keeps USERPROFILE intact for Windows Shell & DirectX)
-set "APPDATA=%PORTABLE_ROOT%\\sandbox\\appdata"
-set "LOCALAPPDATA=%PORTABLE_ROOT%\\sandbox\\localappdata"
-set "TEMP=%PORTABLE_ROOT%\\sandbox\\temp"
-set "TMP=%PORTABLE_ROOT%\\sandbox\\temp"` : ''}
-
-rem Horizon reads its game files from the real install when one was found.
-if defined HORIZON_HOST_MINECRAFT (
-  set "HORIZON_MINECRAFT_DIR=%HORIZON_HOST_MINECRAFT%"
-) else (
-  set "HORIZON_MINECRAFT_DIR=%PORTABLE_ROOT%\\data\\minecraft"
-)
-
-rem Offline & Microsoft Gate Removal Environment Flags
-${config.disableKeychain ? 'set "HORIZON_NO_KEYCHAIN=1"' : 'rem Keychain enabled'}
-${config.disableSelfUpdate ? 'set "HORIZON_LAUNCHER_NO_SELF_UPDATE=1"' : 'rem Self-update enabled'}
-${config.disableTelemetry ? 'set "HORIZON_TELEMETRY_URL=off"' : 'rem Telemetry enabled'}
-${config.disableMicrosoftOAuth ? 'set "HORIZON_MSA_CLIENT_ID="' : 'rem MSA Client ID retained'}
-${config.removeOwnerGate ? 'set "HORIZON_OFFLINE_BYPASS=1"' : 'rem Owner gate retained'}
-${config.autoPrepareOnInstall ? 'set "HORIZON_AUTO_PREPARE=1"' : 'rem Auto-prepare on Install disabled'}
-
-${config.autoPrepareOnInstall ? `rem Pre-stage Minecraft client.jar, server.jar, and manifest if missing
-if not exist "%PORTABLE_ROOT%\\data\\launcher\\minecraft\\versions\\${safeMc}\\${safeMc}.jar" (
-  powershell -NoProfile -ExecutionPolicy Bypass -File "%PORTABLE_ROOT%\\prepare-minecraft-assets.ps1" -Quiet
-)` : ''}
-
-set "LAUNCHER_EXE="
-if exist "%PORTABLE_ROOT%\\Horizon-Offline.exe" set "LAUNCHER_EXE=%PORTABLE_ROOT%\\Horizon-Offline.exe"
-if not defined LAUNCHER_EXE if exist "%PORTABLE_ROOT%\\bin\\Horizon-Offline.exe" set "LAUNCHER_EXE=%PORTABLE_ROOT%\\bin\\Horizon-Offline.exe"
-if not defined LAUNCHER_EXE if exist "%PORTABLE_ROOT%\\bin\\horizon-launcher.exe" set "LAUNCHER_EXE=%PORTABLE_ROOT%\\bin\\horizon-launcher.exe"
-if not defined LAUNCHER_EXE if exist "%PORTABLE_ROOT%\\horizon-launcher.exe" set "LAUNCHER_EXE=%PORTABLE_ROOT%\\horizon-launcher.exe"
-
-if exist "%LAUNCHER_EXE%" goto :run_launcher
-
-echo.
-echo ====================================================================
-echo  Horizon Portable - Executable Not Yet in bin\\horizon-launcher.exe
-echo ====================================================================
-echo.
-echo Choose how to populate bin\\horizon-launcher.exe:
-echo   [1] Build patched offline binary from source (auto-prepare + no MS gates)
-echo   [2] Download official Horizon Launcher installer into sandbox\\
-echo   [Q] Quit
-echo.
-choice /C 12Q /N /M "Select option [1, 2, Q]: "
-if errorlevel 3 exit /b 0
-if errorlevel 2 goto :fetch_official
-if errorlevel 1 goto :build_patched
-
-:build_patched
-call "%PORTABLE_ROOT%\\Build-Portable-Binary.bat"
-set "LAUNCHER_EXE=%PORTABLE_ROOT%\\bin\\horizon-launcher.exe"
-if exist "%LAUNCHER_EXE%" goto :run_launcher
-echo.
-echo Build did not produce "%LAUNCHER_EXE%".
-pause
-exit /b 1
-
-:fetch_official
-echo.
-echo Downloading official Horizon Launcher installer into sandbox...
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$ProgressPreference='SilentlyContinue'; $page=(Invoke-WebRequest -Uri 'https://playhorizon.dev/download' -UseBasicParsing).Content; $m=[regex]::Match($page,'https://dl\\.playhorizon\\.dev/\\S*horizon-launcher-setup\\.exe'); $url=if($m.Success){$m.Value.TrimEnd('\\')}else{'https://dl.playhorizon.dev/launcher%400.2.109-mirror.5/horizon-launcher-setup.exe'}; $out=Join-Path '%PORTABLE_ROOT%' 'sandbox\\horizon-launcher-setup.exe'; Invoke-WebRequest -Uri $url -OutFile $out"
-if errorlevel 1 (
-  echo Failed to download the Horizon Launcher installer.
-  pause
-  exit /b 1
-)
-echo.
-echo The official Windows download is an installer, so it cannot be dropped into bin\\ as-is.
-echo Run "%PORTABLE_ROOT%\\sandbox\\horizon-launcher-setup.exe" once, then copy horizon-launcher.exe
-echo into "%PORTABLE_ROOT%\\bin\\", or choose option [1] to build the portable binary from source.
-pause
-exit /b 1
-
-:run_launcher
-echo Starting Horizon Portable from "%PORTABLE_ROOT%"...
-set "LOG_FILE=%PORTABLE_ROOT%\\data\\launcher\\logs\\horizon.log"
-pushd "%PORTABLE_ROOT%"
-"%LAUNCHER_EXE%" %*
-set "EXIT_CODE=%ERRORLEVEL%"
-popd
-if not "%EXIT_CODE%"=="0" (
-  echo.
-  echo ====================================================================
-  echo  Horizon Launcher exited with code %EXIT_CODE%.
-  echo ====================================================================
-  if exist "%LOG_FILE%" (
-    echo.
-    echo Recent launcher log output:
-    powershell -NoProfile -Command "Get-Content -Path '%LOG_FILE%' -Tail 30" 2>NUL
-  )
-  echo.
-  echo Tip: If the launcher stopped opening, run "Reset-And-Clean-Locks.bat".
-  pause
-)
-endlocal
+powershell -NoProfile -ExecutionPolicy Bypass -File "%PORTABLE_ROOT%\\Launch-Horizon-Portable.ps1" %*
+exit /b %errorlevel%
 `);
 }
 
@@ -762,48 +601,21 @@ ${config.autoPrepareOnInstall ? `  $env:HORIZON_AUTO_PREPARE = '1'
   $ExePath = $Candidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
 
   if (-not $ExePath) {
-    Write-Host ''
-    Write-Host 'Horizon Portable - bin\\horizon-launcher.exe not found yet.' -ForegroundColor Yellow
-    Write-Host '  [1] Build patched offline binary from source (auto-prepare + no MS gates)'
-    Write-Host '  [2] Download official Horizon Launcher installer into sandbox\\'
-    Write-Host '  [Q] Quit'
-    $choice = Read-Host 'Select option [1, 2, Q]'
-    if ($choice -eq '1') {
-      & (Join-Path $PortableRoot 'build-portable-binary.ps1')
-    } elseif ($choice -eq '2') {
-      $Setup = Join-Path $PortableRoot 'sandbox\\horizon-launcher-setup.exe'
-      $Page = (Invoke-WebRequest -Uri 'https://playhorizon.dev/download' -UseBasicParsing).Content
-      $Match = [regex]::Match($Page, 'https://dl\\.playhorizon\\.dev/\\S*horizon-launcher-setup\\.exe')
-      $Url = if ($Match.Success) { $Match.Value.TrimEnd('\\') } else { 'https://dl.playhorizon.dev/launcher%400.2.109-mirror.5/horizon-launcher-setup.exe' }
-      Invoke-WebRequest -Uri $Url -OutFile $Setup
-      Write-Host "The official Windows download is an installer. Run '$Setup' once, then copy horizon-launcher.exe into '$BinDir'." -ForegroundColor Yellow
-      Read-Host 'Press Enter to close'
-      exit 0
-    } else {
-      exit 0
+    Write-Host 'First run: setting up Horizon...' -ForegroundColor Cyan
+    $PrepareScript = Join-Path $PortableRoot 'prepare-minecraft-assets.ps1'
+    if (Test-Path -LiteralPath $PrepareScript) {
+      & $PrepareScript
     }
-    $ExePath = if (Test-Path -LiteralPath $BinExe) { $BinExe } else { $null }
+    & (Join-Path $PortableRoot 'build-portable-binary.ps1')
+    $ExePath = $Candidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
     if (-not $ExePath) {
-      throw "Executable was not created at '$BinExe'."
+      throw 'The launcher was not built. Review the messages above, then run Launch-Horizon-Portable.bat again.'
     }
   }
 
-  Push-Location $PortableRoot
-  try {
-    & $ExePath @args
-    if ($LASTEXITCODE -and $LASTEXITCODE -ne 0) {
-      Write-Host "Horizon Launcher exited with code $LASTEXITCODE." -ForegroundColor Red
-      $LogFile = Join-Path $PortableRoot "data\\launcher\\logs\\horizon.log"
-      if (Test-Path -LiteralPath $LogFile) {
-        Write-Host "Recent launcher log output:" -ForegroundColor Yellow
-        Get-Content -Path $LogFile -Tail 25
-      }
-      Write-Host "Tip: Double-click Reset-And-Clean-Locks.bat if locks or background processes are stuck." -ForegroundColor Cyan
-      Read-Host 'Press Enter to close'
-    }
-  } finally {
-    Pop-Location
-  }
+  # Open the launcher in its own window and close this setup console.
+  Start-Process -FilePath $ExePath -ArgumentList $args -WorkingDirectory $PortableRoot
+  exit 0
 } catch {
   Write-Host $_ -ForegroundColor Red
   Read-Host 'Press Enter to close'
@@ -845,12 +657,12 @@ try {
     if ($choice -match '^(y|yes)$') {
       if (Get-Command winget -ErrorAction SilentlyContinue) {
         winget install --id Git.Git --accept-source-agreements --accept-package-agreements
-        if ($LASTEXITCODE -ne 0) { throw 'The Git install did not finish. Install it from https://git-scm.com and re-run Build-Portable-Binary.bat.' }
+        if ($LASTEXITCODE -ne 0) { throw 'The Git install did not finish. Install it from https://git-scm.com and re-run Launch-Horizon-Portable.bat.' }
       } else {
         Write-Host 'Downloading Git for Windows...' -ForegroundColor Cyan
         $release = Invoke-RestMethod -Uri 'https://api.github.com/repos/git-for-windows/git/releases/latest' -Headers @{ 'User-Agent' = 'horizon-portable-studio' }
         $asset = $release.assets | Where-Object { $_.name -match '^Git-[\\d.]+-64-bit\\.exe$' } | Select-Object -First 1
-        if (-not $asset) { throw 'Could not find the Git for Windows installer. Install it from https://git-scm.com and re-run Build-Portable-Binary.bat.' }
+        if (-not $asset) { throw 'Could not find the Git for Windows installer. Install it from https://git-scm.com and re-run Launch-Horizon-Portable.bat.' }
         $gitSetup = Join-Path $env:TEMP 'git-for-windows.exe'
         Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $gitSetup
         Write-Host 'Installing Git (this takes a minute)...' -ForegroundColor Cyan
@@ -858,10 +670,10 @@ try {
       }
       $env:Path = "$env:ProgramFiles\\Git\\cmd;$env:Path"
       if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
-        throw 'Git was installed, but is not on PATH in this window. Close it, open a new one and re-run Build-Portable-Binary.bat.'
+        throw 'Git was installed, but is not on PATH in this window. Close it, open a new one and re-run Launch-Horizon-Portable.bat.'
       }
     } else {
-      throw 'Git is required to fetch the launcher source. Install it from https://git-scm.com and re-run Build-Portable-Binary.bat.'
+      throw 'Git is required to fetch the launcher source. Install it from https://git-scm.com and re-run Launch-Horizon-Portable.bat.'
     }
   }
   if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
@@ -877,10 +689,10 @@ try {
       Start-Process -FilePath $rustup -Wait
       $env:Path = "$env:USERPROFILE\\.cargo\\bin;$env:Path"
       if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
-        throw 'Rust was installed, but cargo is not on PATH in this window. Close it, open a new one and re-run Build-Portable-Binary.bat.'
+        throw 'Rust was installed, but cargo is not on PATH in this window. Close it, open a new one and re-run Launch-Horizon-Portable.bat.'
       }
     } else {
-      throw 'Rust is required to build the patched launcher. Install it from https://rustup.rs and re-run Build-Portable-Binary.bat.'
+      throw 'Rust is required to build the patched launcher. Install it from https://rustup.rs and re-run Launch-Horizon-Portable.bat.'
     }
   }
 
@@ -903,7 +715,7 @@ try {
         if (Get-Command winget -ErrorAction SilentlyContinue) {
           winget install --id Microsoft.VisualStudio.2022.BuildTools --accept-source-agreements --accept-package-agreements --override "--wait --quiet --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
           if ($LASTEXITCODE -ne 0) {
-            throw 'The build tools install did not finish. Install them from the link above and re-run Build-Portable-Binary.bat.'
+            throw 'The build tools install did not finish. Install them from the link above and re-run Launch-Horizon-Portable.bat.'
           }
         } else {
           Write-Host 'Downloading the Visual Studio Build Tools bootstrapper...' -ForegroundColor Cyan
@@ -914,7 +726,7 @@ try {
         }
         Write-Host 'Build tools installed. If the build still cannot find link.exe, close this window, open a new one and re-run.' -ForegroundColor Cyan
       } else {
-        throw 'The MSVC C++ build tools are required to link the launcher. Install them and re-run Build-Portable-Binary.bat.'
+        throw 'The MSVC C++ build tools are required to link the launcher. Install them and re-run Launch-Horizon-Portable.bat.'
       }
     }
   }
@@ -1629,15 +1441,16 @@ Offline Identities (No Fake Microsoft Secrets):
 Auto-Prepare on Install & Play:
 - Patched binaries automatically start Prepare right after clicking Install, and allow resource
   preparation for local profiles using ./data/launcher/minecraft and ./data/minecraft.
-- Run "Prepare-Minecraft-Assets.bat" (or ./prepare-minecraft-assets.sh) anytime to pre-fetch
-  client.jar, server.jar, and version JSON for "${mcVersion}" or any installed Horizon build's
+- The one-click launcher runs prepare-minecraft-assets.ps1 automatically when the game files
+  are missing. Run it (or ./prepare-minecraft-assets.sh) anytime to pre-fetch client.jar,
+  server.jar, libraries and assets for "${mcVersion}" or any installed Horizon build's
   research-lock.json directly from ./data/minecraft-jars.json.
 
 Quick Start (Windows):
 1. Extract "${root}.zip" to your USB drive or folder.
-2. Place Horizon-Offline.exe (or double-click "Build-Portable-Binary.bat" once with git + Rust
-   to compile the patched offline binary into bin\\horizon-launcher.exe / Horizon-Offline.exe).
-3. Double-click "Launch-Horizon-Portable.bat" to auto-stage Minecraft jars and launch Horizon.
+2. Double-click "Launch-Horizon-Portable.bat". It downloads the game files, builds the
+   patched launcher when bin\\ is empty (offering to install Git, Rust and the C++ build
+   tools when they are missing), opens Horizon, and closes its own console.
 
 Quick Start (Linux / macOS):
 1. Extract "${root}.zip".
@@ -1756,7 +1569,7 @@ target-dir = "data/tmp/cargo-target"
     {
       path: `${root}/bin/PLACE_BINARY_HERE.txt`,
       content: toCrlf(
-        `Place Horizon-Offline.exe / horizon-launcher.exe (Windows) or horizon-launcher (Linux/macOS)\nin this folder (or Horizon-Offline.exe in the parent root folder),\nor double-click Build-Portable-Binary.bat / Launch-Horizon-Portable.bat.\n`,
+        `Place Horizon-Offline.exe / horizon-launcher.exe (Windows) or horizon-launcher (Linux/macOS)\nin this folder (or Horizon-Offline.exe in the parent root folder),\nor double-click Launch-Horizon-Portable.bat / Launch-Horizon-Portable.bat.\n`,
       ),
       category: 'launcher',
       description: 'Target directory for Horizon-Offline.exe / horizon-launcher.exe.',
@@ -1779,7 +1592,7 @@ target-dir = "data/tmp/cargo-target"
     files.push(
       {
         path: `${root}/Launch-Horizon-Portable.bat`,
-        content: buildWindowsBatch(config),
+        content: buildWindowsBatch(),
         category: 'launcher',
         description: 'Windows USB launcher (CRLF) that pre-stages Minecraft jars, updates drive paths, and launches Horizon.',
       },
@@ -1790,46 +1603,10 @@ target-dir = "data/tmp/cargo-target"
         description: 'PowerShell USB launcher wrapper (CRLF) with auto-asset staging and isolated env.',
       },
       {
-        path: `${root}/Prepare-Minecraft-Assets.bat`,
-        content: buildPrepareAssetsBat(),
-        category: 'launcher',
-        description: 'Windows wrapper that grabs client.jar, server.jar, and version JSON for installed builds or target version.',
-      },
-      {
         path: `${root}/prepare-minecraft-assets.ps1`,
         content: buildPrepareAssetsPs1(config),
         category: 'launcher',
         description: 'Fetches Mojang client/server jars, version JSON and every launcher library from data/minecraft-jars.json into the Horizon portable store.',
-      },
-      {
-        path: `${root}/Port-HNMod-To-HMod.bat`,
-        content: buildPortHNModBat(),
-        category: 'builder',
-        description: 'Windows wrapper for porting legacy .hnmod mods to the current Horizon .hmod package format.',
-      },
-      {
-        path: `${root}/port-hnmod-to-hmod.ps1`,
-        content: buildPortHNModPs1(),
-        category: 'builder',
-        description: 'PowerShell script converting legacy .hnmod packages to .hmod for current Horizon releases.',
-      },
-      {
-        path: `${root}/Reset-And-Clean-Locks.bat`,
-        content: buildResetLocksBat(),
-        category: 'launcher',
-        description: 'Double-clickable script that closes any hanging horizon background processes and clears stale locks.',
-      },
-      {
-        path: `${root}/reset-and-clean-locks.ps1`,
-        content: buildResetLocksPs1(),
-        category: 'launcher',
-        description: 'PowerShell script that closes stuck background processes and clears stale locks.',
-      },
-      {
-        path: `${root}/Build-Portable-Binary.bat`,
-        content: buildBuildBatch(),
-        category: 'builder',
-        description: 'Double-clickable Windows wrapper that bypasses PS ExecutionPolicy to build the patched binary.',
       },
       {
         path: `${root}/build-portable-binary.ps1`,
@@ -1850,25 +1627,11 @@ target-dir = "data/tmp/cargo-target"
         description: 'POSIX shell launcher confining HOME, XDG_*, and Horizon roots inside the folder.',
       },
       {
-        path: `${root}/reset-and-clean-locks.sh`,
-        content: buildResetLocksSh(),
-        executable: true,
-        category: 'launcher',
-        description: 'POSIX script that closes stuck background processes and clears stale locks.',
-      },
-      {
         path: `${root}/prepare-minecraft-assets.sh`,
         content: buildPrepareAssetsSh(config),
         executable: true,
         category: 'launcher',
         description: 'POSIX script fetching needed client.jar, server.jar, version JSON and launcher libraries from data/minecraft-jars.json.',
-      },
-      {
-        path: `${root}/port-hnmod-to-hmod.sh`,
-        content: buildPortHNModSh(),
-        executable: true,
-        category: 'builder',
-        description: 'POSIX script porting legacy .hnmod mods to the current Horizon .hmod package format.',
       },
       {
         path: `${root}/build-portable-binary.sh`,
