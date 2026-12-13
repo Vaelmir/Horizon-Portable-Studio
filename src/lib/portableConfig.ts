@@ -614,7 +614,11 @@ ${config.autoPrepareOnInstall ? `  $env:HORIZON_AUTO_PREPARE = '1'
   }
 
   # Open the launcher in its own window and close this setup console.
-  Start-Process -FilePath $ExePath -ArgumentList $args -WorkingDirectory $PortableRoot
+  if ($args.Count -gt 0) {
+    Start-Process -FilePath $ExePath -ArgumentList $args -WorkingDirectory $PortableRoot
+  } else {
+    Start-Process -FilePath $ExePath -WorkingDirectory $PortableRoot
+  }
   exit 0
 } catch {
   Write-Host $_ -ForegroundColor Red
