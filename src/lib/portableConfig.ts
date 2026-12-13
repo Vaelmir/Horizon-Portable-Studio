@@ -849,7 +849,7 @@ try {
       } else {
         Write-Host 'Downloading Git for Windows...' -ForegroundColor Cyan
         $release = Invoke-RestMethod -Uri 'https://api.github.com/repos/git-for-windows/git/releases/latest' -Headers @{ 'User-Agent' = 'horizon-portable-studio' }
-        $asset = $release.assets | Where-Object { $_.name -match '^Git-[\d.]+-64-bit\.exe$' } | Select-Object -First 1
+        $asset = $release.assets | Where-Object { $_.name -match '^Git-[\\d.]+-64-bit\\.exe$' } | Select-Object -First 1
         if (-not $asset) { throw 'Could not find the Git for Windows installer. Install it from https://git-scm.com and re-run Build-Portable-Binary.bat.' }
         $gitSetup = Join-Path $env:TEMP 'git-for-windows.exe'
         Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $gitSetup
