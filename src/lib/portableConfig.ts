@@ -604,7 +604,7 @@ ${config.autoPrepareOnInstall ? `  $env:HORIZON_AUTO_PREPARE = '1'
     Write-Host 'First run: setting up Horizon...' -ForegroundColor Cyan
     $PrepareScript = Join-Path $PortableRoot 'prepare-minecraft-assets.ps1'
     if (Test-Path -LiteralPath $PrepareScript) {
-      & $PrepareScript
+      & $PrepareScript -Quiet
     }
     & (Join-Path $PortableRoot 'build-portable-binary.ps1')
     $ExePath = $Candidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
