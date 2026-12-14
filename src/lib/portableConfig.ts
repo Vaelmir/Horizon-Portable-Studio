@@ -505,7 +505,7 @@ function buildWindowsPs1(config: PortableConfig): string {
   return toCrlf(`$ErrorActionPreference = 'Stop'
 $PortableRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 if ($PortableRoot.Length -gt 120) {
-  Write-Host '[Warning] This folder path is long: native mod builds can fail over Windows'' 260-character limit. Move it to a short path like C:\Horizon.' -ForegroundColor Yellow
+  Write-Host '[Warning] This folder path is long: native mod builds can fail over Windows'' 260-character limit. Move it to a short path like C:\\Horizon.' -ForegroundColor Yellow
 }
 
 try {
