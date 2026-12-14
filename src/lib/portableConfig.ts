@@ -490,6 +490,10 @@ rem when needed, opens it, and closes itself.
 set "PORTABLE_ROOT=%~dp0"
 if "%PORTABLE_ROOT:~-1%"=="\\" set "PORTABLE_ROOT=%PORTABLE_ROOT:~0,-1%"
 
+rem Windows refuses paths over ~260 characters: a deeply nested extract breaks native builds.
+set "LONG_PATH_PROBE=%PORTABLE_ROOT:~140,1%"
+if not "%LONG_PATH_PROBE%"=="" echo [Warning] This folder path is very long. If native mod builds fail, move it to a short path like C:\\Horizon.
+
 powershell -NoProfile -ExecutionPolicy Bypass -File "%PORTABLE_ROOT%\\Launch-Horizon-Portable.ps1" %*
 exit /b %errorlevel%
 `);
@@ -500,6 +504,9 @@ function buildWindowsPs1(config: PortableConfig): string {
   const { selected } = normalizeOfflineAccounts(config);
   return toCrlf(`$ErrorActionPreference = 'Stop'
 $PortableRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
+if ($PortableRoot.Length -gt 120) {
+  Write-Host '[Warning] This folder path is long: native mod builds can fail over Windows'' 260-character limit. Move it to a short path like C:\Horizon.' -ForegroundColor Yellow
+}
 
 try {
   $Dirs = @(
