@@ -612,10 +612,14 @@ ${config.autoPrepareOnInstall ? `  $env:HORIZON_AUTO_PREPARE = '1'
       $needsBuild = $true
     }
     $SrcDir = Join-Path $PortableRoot 'sandbox\\src-checkout'
+    $UpstreamShaFile = Join-Path $BinDir '.upstream-sha'
     if ((Test-Path -LiteralPath (Join-Path $SrcDir '.git')) -and (Get-Command git -ErrorAction SilentlyContinue)) {
       $remote = (git -C $SrcDir ls-remote origin main 2>$null | Select-Object -First 1)
-      $local = (git -C $SrcDir rev-parse HEAD 2>$null)
-      if ($remote -and $local -and -not $remote.StartsWith($local)) {
+      $remoteSha = if ($remote) { ($remote -split '\\s+')[0] } else { '' }
+      $checkedSha = if (Test-Path -LiteralPath $UpstreamShaFile) { (Get-Content -LiteralPath $UpstreamShaFile -Raw).Trim() } else { '' }
+      # Checked once per upstream commit: an unpatched newer one stays recorded,
+      # so it is not rebuilt on every start until the studio's patch changes.
+      if ($remoteSha -and $remoteSha -ne $checkedSha) {
         $needsBuild = $true
       }
     }
@@ -624,6 +628,7 @@ ${config.autoPrepareOnInstall ? `  $env:HORIZON_AUTO_PREPARE = '1'
       & $BuildScript
       if ($LASTEXITCODE -ne 0) { throw 'The launcher update failed. Review the messages above.' }
       if ($patchSha) { Set-Content -LiteralPath $PatchShaFile -Value $patchSha }
+      if ($remoteSha) { Set-Content -LiteralPath $UpstreamShaFile -Value $remoteSha }
     }
   }
 
@@ -786,8 +791,21 @@ try {
     Write-Host 'Fetching the latest horizon-rust/horizon main...' -ForegroundColor Cyan
     git -C $SrcDir fetch --depth 1 origin main
     if ($LASTEXITCODE -ne 0) { throw 'git fetch failed.' }
-    git -C $SrcDir reset --hard FETCH_HEAD
-    if ($LASTEXITCODE -ne 0) { throw 'git reset failed.' }
+    $Before = (git -C $SrcDir rev-parse HEAD).Trim()
+    $Remote = (git -C $SrcDir rev-parse FETCH_HEAD).Trim()
+    if ($Remote -ne $Before) {
+      git -C $SrcDir reset --hard FETCH_HEAD
+      if ($LASTEXITCODE -ne 0) { throw 'git reset failed.' }
+      git -C $SrcDir checkout -- launcher tools
+      git -C $SrcDir apply --check $PatchFile
+      if ($LASTEXITCODE -ne 0) {
+        # The portable patch is written for a Horizon revision: a newer one it
+        # does not fit is left unused until the studio's patch is regenerated.
+        Write-Warning "The newest Horizon build cannot be patched yet; staying on $Before."
+        git -C $SrcDir reset --hard $Before
+        if ($LASTEXITCODE -ne 0) { throw 'git reset failed.' }
+      }
+    }
   }
 
   $LauncherDir = Join-Path $SrcDir 'launcher'
@@ -1359,7 +1377,16 @@ if [ ! -d "$SRC_DIR/.git" ]; then
   git clone --depth 1 https://github.com/horizon-rust/horizon.git "$SRC_DIR"
 else
   git -C "$SRC_DIR" fetch --depth 1 origin main
-  git -C "$SRC_DIR" reset --hard FETCH_HEAD
+  before=$(git -C "$SRC_DIR" rev-parse HEAD)
+  remote=$(git -C "$SRC_DIR" rev-parse FETCH_HEAD)
+  if [ "$remote" != "$before" ]; then
+    git -C "$SRC_DIR" reset --hard FETCH_HEAD
+    git -C "$SRC_DIR" checkout -- launcher tools
+    if ! git -C "$SRC_DIR" apply --check "$PATCH_FILE"; then
+      echo "The newest Horizon build cannot be patched yet; staying on $before." >&2
+      git -C "$SRC_DIR" reset --hard "$before"
+    fi
+  fi
 fi
 
 cd "$SRC_DIR"
