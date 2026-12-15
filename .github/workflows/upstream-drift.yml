@@ -2,9 +2,19 @@ name: Upstream drift
 
 on:
   schedule:
-    # Daily: has Horizon main moved past the portable launcher patch?
+    # Daily: has Horizon main moved past the portable launcher patch? Applicability only, because
+    # it is cheap; a tree that applies cleanly can still fail to compile.
     - cron: '17 6 * * *'
+    # Weekly: prove the patched tree actually builds. Horizon main df1ce991 applied cleanly and
+    # then failed to build, which an applicability-only check reported as healthy, so compiling
+    # stays out of the daily run.
+    - cron: '17 5 * * 1'
   workflow_dispatch:
+    inputs:
+      compile:
+        description: 'Build the patched tree too (slow, needs Rust)'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -22,20 +32,38 @@ jobs:
         run: |
           git clone --depth 1 --filter=blob:none --sparse https://github.com/horizon-rust/horizon.git upstream
           git -C upstream sparse-checkout set launcher crates/horizon-mod-package
-      - name: Check the portable patch against it
+      - name: Check the portable patch applies to it
         id: check
         continue-on-error: true
         run: bun scripts/check-upstream.ts upstream
-      - name: Open an issue when the patch no longer applies
-        if: steps.check.outcome == 'failure'
+      - name: Check the patched tree compiles
+        id: compile
+        # The weekly schedule proves the patched tree builds; the daily one and default manual
+        # runs stay on the cheap applicability check.
+        if: inputs.compile || github.event.schedule == '17 5 * * 1'
+        continue-on-error: true
+        run: bun scripts/check-upstream.ts upstream --compile
+      - name: Report the patch no longer applying
+        # A check failure or a compile failure both mean the pin is now the only thing that
+        # builds; a compile step that was skipped says nothing, so it must not suppress the report.
+        if: steps.check.outcome == 'failure' || steps.compile.outcome == 'failure'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          title='Portable patch no longer applies to Horizon main'
-          if gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "$title in:title" | grep -q .; then
-            echo 'An open issue already reports it.'
-            exit 0
-          fi
-          gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "The daily upstream check could not apply the portable launcher patch to the latest Horizon main.
+          if [ "${{ steps.compile.outcome }}" = 'failure' ]; then
+            body="The upstream check could not build Horizon main with the portable launcher patch applied, even though the patch applied cleanly.
+          A patch that applies cleanly can still land on a tree that does not compile: bundles fall back to \`UPSTREAM_PIN\` until then, so fix the patch (or move the pin) rather than shipping the broken tree.
+          Run: https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          else
+            body="The daily upstream check could not apply the portable launcher patch to the latest Horizon main.
           Regenerate the patch, then update \`UPSTREAM_PIN\` in \`src/lib/portableConfig.ts\` to the new verified commit (bundles fall back to the pin until then).
           Run: https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          fi
+          title='Portable patch no longer applies to Horizon main'
+          number=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "$title in:title" --json number --jq '.[0].number')
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --repo "$GITHUB_REPOSITORY" --body "$body"
+            echo "An open issue already reports it; commented there."
+            exit 0
+          fi
+          gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"
