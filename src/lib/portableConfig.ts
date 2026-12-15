@@ -599,6 +599,34 @@ ${config.autoPrepareOnInstall ? `  $env:HORIZON_AUTO_PREPARE = '1'
 
   $BinDir = Join-Path $PortableRoot 'bin'
   $BinExe = Join-Path $BinDir 'horizon-launcher.exe'
+
+  # Keep the launcher current with upstream main and with this bundle's patch.
+  $BuildScript = Join-Path $PortableRoot 'build-portable-binary.ps1'
+  $PatchFile = Join-Path $PortableRoot 'patches\\horizon-portable-offline.patch'
+  $PatchShaFile = Join-Path $BinDir '.patch-sha256'
+  $patchSha = if (Test-Path -LiteralPath $PatchFile) { (Get-FileHash -LiteralPath $PatchFile -Algorithm SHA256).Hash } else { '' }
+  if ((Test-Path -LiteralPath $BuildScript) -and (Test-Path -LiteralPath $BinExe)) {
+    $needsBuild = $false
+    $builtSha = if (Test-Path -LiteralPath $PatchShaFile) { (Get-Content -LiteralPath $PatchShaFile -Raw).Trim() } else { '' }
+    if ($patchSha -and $patchSha -ne $builtSha) {
+      $needsBuild = $true
+    }
+    $SrcDir = Join-Path $PortableRoot 'sandbox\\src-checkout'
+    if ((Test-Path -LiteralPath (Join-Path $SrcDir '.git')) -and (Get-Command git -ErrorAction SilentlyContinue)) {
+      $remote = (git -C $SrcDir ls-remote origin main 2>$null | Select-Object -First 1)
+      $local = (git -C $SrcDir rev-parse HEAD 2>$null)
+      if ($remote -and $local -and -not $remote.StartsWith($local)) {
+        $needsBuild = $true
+      }
+    }
+    if ($needsBuild) {
+      Write-Host 'Updating the Horizon launcher to the latest version (a few minutes)...' -ForegroundColor Cyan
+      & $BuildScript
+      if ($LASTEXITCODE -ne 0) { throw 'The launcher update failed. Review the messages above.' }
+      if ($patchSha) { Set-Content -LiteralPath $PatchShaFile -Value $patchSha }
+    }
+  }
+
   $Candidates = @(
     (Join-Path $PortableRoot 'Horizon-Offline.exe'),
     (Join-Path $PortableRoot 'bin\\Horizon-Offline.exe'),
@@ -614,6 +642,10 @@ ${config.autoPrepareOnInstall ? `  $env:HORIZON_AUTO_PREPARE = '1'
       & $PrepareScript -Quiet
     }
     & (Join-Path $PortableRoot 'build-portable-binary.ps1')
+    if ($patchSha) {
+      New-Item -ItemType Directory -Path $BinDir -Force | Out-Null
+      Set-Content -LiteralPath $PatchShaFile -Value $patchSha
+    }
     $ExePath = $Candidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
     if (-not $ExePath) {
       throw 'The launcher was not built. Review the messages above, then run Launch-Horizon-Portable.bat again.'
@@ -768,6 +800,22 @@ try {
   Push-Location $LauncherDir
   try {
     $env:HORIZON_MSA_CLIENT_ID = ''
+    # Report the real launcher release, not Cargo.toml's placeholder version.
+    try {
+      $headers = @{ 'User-Agent' = 'horizon-portable-studio' }
+      $releases = Invoke-RestMethod -Uri 'https://api.github.com/repos/horizon-rust/horizon/releases?per_page=100' -Headers $headers
+      $latest = $releases |
+        Where-Object { $_.tag_name -match '^launcher@\\d+\\.\\d+\\.\\d+$' } |
+        Sort-Object { [version]($_.tag_name -replace '^launcher@', '') } -Descending |
+        Select-Object -First 1
+      if ($latest) {
+        $env:HORIZON_LAUNCHER_TAG = $latest.tag_name
+        $env:HORIZON_LAUNCHER_VERSION = $latest.tag_name -replace '^launcher@', ''
+        Write-Host "Launcher version: $($latest.tag_name)" -ForegroundColor Cyan
+      }
+    } catch {
+      Write-Warning "Could not read the latest launcher version from GitHub: $_"
+    }
     Write-Host 'Compiling release binary (this may take several minutes on first build)...' -ForegroundColor Cyan
     # An explicit target dir: a cargo config above the checkout (the portable folder's
     # short target dir) would otherwise put the exe somewhere else.
