@@ -58,6 +58,13 @@ export interface FootprintAuditItem {
   category: 'host-path' | 'microsoft-gate' | 'network-registry';
 }
 
+/**
+ * The Horizon commit this bundle's launcher patch was verified against. The build tries the
+ * latest main first and falls back to this commit when the patch no longer fits (update it
+ * whenever the patch is regenerated).
+ */
+export const UPSTREAM_PIN = 'b60013face06e4bf4ccb475e6d7dd4de143ceedc';
+
 export const DEFAULT_CONFIG: PortableConfig = {
   folderName: 'horizon-launcher-portable',
   offlineUsername: '',
@@ -696,6 +703,12 @@ $SrcDir = Join-Path $PortableRoot 'sandbox\\src-checkout'
 $PatchFile = Join-Path $PortableRoot 'patches\\horizon-portable-offline.patch'
 $BinDir = Join-Path $PortableRoot 'bin'
 $OutExe = Join-Path $BinDir 'horizon-launcher.exe'
+$PinFile = Join-Path $PortableRoot 'upstream-pin.txt'
+$Pin = if (Test-Path -LiteralPath $PinFile) {
+  (Get-Content -LiteralPath $PinFile | Where-Object { $_.Trim() -and -not $_.Trim().StartsWith('#') } | Select-Object -First 1).Trim()
+} else {
+  ''
+}
 
 try {
   if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
@@ -798,6 +811,17 @@ try {
       if ($LASTEXITCODE -ne 0) { throw 'git reset failed.' }
       git -C $SrcDir checkout -- launcher tools
       git -C $SrcDir apply --check $PatchFile
+      if ($LASTEXITCODE -ne 0 -and $Pin) {
+        # The patch is verified against one Horizon commit: use it when main has moved past it.
+        Write-Warning "The newest Horizon build cannot be patched yet; using the pinned $Pin."
+        git -C $SrcDir fetch --depth 1 origin $Pin
+        if ($LASTEXITCODE -eq 0) {
+          git -C $SrcDir reset --hard FETCH_HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'git reset failed.' }
+          git -C $SrcDir checkout -- launcher tools
+          git -C $SrcDir apply --check $PatchFile
+        }
+      }
       if ($LASTEXITCODE -ne 0) {
         # The portable patch is written for a Horizon revision: a newer one it
         # does not fit is left unused until the studio's patch is regenerated.
@@ -1383,6 +1407,16 @@ else
     git -C "$SRC_DIR" reset --hard FETCH_HEAD
     git -C "$SRC_DIR" checkout -- launcher tools
     if ! git -C "$SRC_DIR" apply --check "$PATCH_FILE"; then
+      pin_file="$PORTABLE_ROOT/upstream-pin.txt"
+      pin=""
+      if [ -f "$pin_file" ]; then pin=$(grep -v '^#' "$pin_file" | grep -v '^[[:space:]]*$' | head -n1 | tr -d '[:space:]'); fi
+      if [ -n "$pin" ] && git -C "$SRC_DIR" fetch --depth 1 origin "$pin"; then
+        echo "The newest Horizon build cannot be patched yet; using the pinned $pin." >&2
+        git -C "$SRC_DIR" reset --hard FETCH_HEAD
+        git -C "$SRC_DIR" checkout -- launcher tools
+      fi
+    fi
+    if ! git -C "$SRC_DIR" apply --check "$PATCH_FILE"; then
       echo "The newest Horizon build cannot be patched yet; staying on $before." >&2
       git -C "$SRC_DIR" reset --hard "$before"
     fi
@@ -1561,6 +1595,15 @@ target-dir = "data/tmp/cargo-target"
 `,
       category: 'config',
       description: 'Short cargo target dir so native tool builds stay under Windows path limits.',
+    },
+    {
+      path: `${root}/upstream-pin.txt`,
+      content: `# Horizon commit this bundle's launcher patch was verified against.
+# A newer main the patch does not fit falls back to this commit.
+${UPSTREAM_PIN}
+`,
+      category: 'config',
+      description: 'Upstream Horizon commit the launcher patch was verified against.',
     },
     {
       path: `${root}/README-PORTABLE.txt`,

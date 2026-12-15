@@ -1,0 +1,41 @@
+name: Upstream drift
+
+on:
+  schedule:
+    # Daily: has Horizon main moved past the portable launcher patch?
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - name: Fetch Horizon main (the sources the patch touches)
+        run: |
+          git clone --depth 1 --filter=blob:none --sparse https://github.com/horizon-rust/horizon.git upstream
+          git -C upstream sparse-checkout set launcher crates/horizon-mod-package
+      - name: Check the portable patch against it
+        id: check
+        continue-on-error: true
+        run: bun scripts/check-upstream.ts upstream
+      - name: Open an issue when the patch no longer applies
+        if: steps.check.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          title='Portable patch no longer applies to Horizon main'
+          if gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "$title in:title" | grep -q .; then
+            echo 'An open issue already reports it.'
+            exit 0
+          fi
+          gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "The daily upstream check could not apply the portable launcher patch to the latest Horizon main.
+          Regenerate the patch, then update \`UPSTREAM_PIN\` in \`src/lib/portableConfig.ts\` to the new verified commit (bundles fall back to the pin until then).
+          Run: https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
