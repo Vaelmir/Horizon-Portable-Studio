@@ -792,6 +792,50 @@ try {
     }
   }
 
+  # Compiles the checkout in sandbox\src-checkout exactly as it stands, with the portable patch
+  # already applied to it. Returns $true when horizon-launcher.exe was built and copied into bin\,
+  # $false when the compile did not finish.
+  function Invoke-PatchedBuild {
+    Push-Location $LauncherDir
+    try {
+      $env:HORIZON_MSA_CLIENT_ID = ''
+      # Report the real launcher release, not Cargo.toml's placeholder version.
+      try {
+        $headers = @{ 'User-Agent' = 'horizon-portable-studio' }
+        $releases = Invoke-RestMethod -Uri 'https://api.github.com/repos/horizon-rust/horizon/releases?per_page=100' -Headers $headers
+        $latest = $releases |
+          Where-Object { $_.tag_name -match '^launcher@\d+\.\d+\.\d+$' } |
+          Sort-Object { [version]($_.tag_name -replace '^launcher@', '') } -Descending |
+          Select-Object -First 1
+        if ($latest) {
+          $env:HORIZON_LAUNCHER_TAG = $latest.tag_name
+          $env:HORIZON_LAUNCHER_VERSION = $latest.tag_name -replace '^launcher@', ''
+          Write-Host "Launcher version: $($latest.tag_name)" -ForegroundColor Cyan
+        }
+      } catch {
+        Write-Warning "Could not read the latest launcher version from GitHub: $_"
+      }
+      Write-Host 'Compiling release binary (this may take several minutes on first build)...' -ForegroundColor Cyan
+      # An explicit target dir: a cargo config above the checkout (the portable folder's
+      # short target dir) would otherwise put the exe somewhere else.
+      $TargetDir = Join-Path $LauncherDir 'target'
+      # Static C runtime, as Horizon's own Windows builds use: the exe then starts on a fresh
+      # Windows without the Microsoft Visual C++ redistributable.
+      $env:RUSTFLAGS = (@($env:RUSTFLAGS, '-C target-feature=+crt-static') | Where-Object { $_ }) -join ' '
+      cargo build --release --bin horizon-launcher --target-dir $TargetDir
+      if ($LASTEXITCODE -ne 0) {
+        Write-Host 'The compile did not finish.' -ForegroundColor Red
+        return $false
+      }
+      New-Item -ItemType Directory -Path $BinDir -Force | Out-Null
+      Copy-Item -LiteralPath (Join-Path $TargetDir 'release\horizon-launcher.exe') -Destination $OutExe -Force
+      Write-Host "Success! Patched portable binary written to $OutExe" -ForegroundColor Green
+      return $true
+    } finally {
+      Pop-Location
+    }
+  }
+
   $SandboxDir = Join-Path $PortableRoot 'sandbox'
   if (-not (Test-Path -LiteralPath $SandboxDir)) {
     New-Item -ItemType Directory -Path $SandboxDir -Force | Out-Null
@@ -839,40 +883,32 @@ try {
   if ($LASTEXITCODE -ne 0) { throw 'The portable patch does not apply to this Horizon revision. Regenerate the ZIP from Horizon Portable Studio.' }
   git -C $SrcDir apply $PatchFile
   if ($LASTEXITCODE -ne 0) { throw 'Applying the portable patch failed.' }
-  Push-Location $LauncherDir
-  try {
-    $env:HORIZON_MSA_CLIENT_ID = ''
-    # Report the real launcher release, not Cargo.toml's placeholder version.
-    try {
-      $headers = @{ 'User-Agent' = 'horizon-portable-studio' }
-      $releases = Invoke-RestMethod -Uri 'https://api.github.com/repos/horizon-rust/horizon/releases?per_page=100' -Headers $headers
-      $latest = $releases |
-        Where-Object { $_.tag_name -match '^launcher@\\d+\\.\\d+\\.\\d+$' } |
-        Sort-Object { [version]($_.tag_name -replace '^launcher@', '') } -Descending |
-        Select-Object -First 1
-      if ($latest) {
-        $env:HORIZON_LAUNCHER_TAG = $latest.tag_name
-        $env:HORIZON_LAUNCHER_VERSION = $latest.tag_name -replace '^launcher@', ''
-        Write-Host "Launcher version: $($latest.tag_name)" -ForegroundColor Cyan
+    # A patch that applies cleanly can still hit an upstream tree that does not compile: a clean
+    # apply only proves the files still exist, not that the build works. The pinned commit is known
+    # to compile against this patch, so a failed main build falls back to it instead of dying.
+    $BuiltFrom = (git -C $SrcDir rev-parse HEAD).Trim()
+    if (-not (Invoke-PatchedBuild)) {
+      $Pinned = $false
+      if ($Pin -and $BuiltFrom -ne $Pin) {
+        Write-Warning "The newest Horizon build does not compile; using the pinned $Pin, which is known to build with this patch."
+        git -C $SrcDir fetch --depth 1 origin $Pin
+        if ($LASTEXITCODE -eq 0) {
+          git -C $SrcDir reset --hard FETCH_HEAD
+          if ($LASTEXITCODE -eq 0) {
+            git -C $SrcDir checkout -- launcher tools
+            git -C $SrcDir apply $PatchFile
+            $Pinned = Invoke-PatchedBuild
+          }
+        }
       }
-    } catch {
-      Write-Warning "Could not read the latest launcher version from GitHub: $_"
+      if (-not $Pinned) {
+        # Neither the new revision nor the pin built: restore what we started from and stop without
+        # pretending success, so bin\\horizon-launcher.exe is never left half-updated.
+        git -C $SrcDir reset --hard $BuiltFrom
+        git -C $SrcDir checkout -- launcher tools
+        throw 'cargo build failed. The portable launcher was left unchanged and bin\\horizon-launcher.exe was not updated.'
+      }
     }
-    Write-Host 'Compiling release binary (this may take several minutes on first build)...' -ForegroundColor Cyan
-    # An explicit target dir: a cargo config above the checkout (the portable folder's
-    # short target dir) would otherwise put the exe somewhere else.
-    $TargetDir = Join-Path $LauncherDir 'target'
-    # Static C runtime, as Horizon's own Windows builds use: the exe then starts on a fresh
-    # Windows without the Microsoft Visual C++ redistributable.
-    $env:RUSTFLAGS = (@($env:RUSTFLAGS, '-C target-feature=+crt-static') | Where-Object { $_ }) -join ' '
-    cargo build --release --bin horizon-launcher --target-dir $TargetDir
-    if ($LASTEXITCODE -ne 0) { throw 'cargo build failed.' }
-    New-Item -ItemType Directory -Path $BinDir -Force | Out-Null
-    Copy-Item -LiteralPath (Join-Path $TargetDir 'release\\horizon-launcher.exe') -Destination $OutExe -Force
-    Write-Host "Success! Patched portable binary written to $OutExe" -ForegroundColor Green
-  } finally {
-    Pop-Location
-  }
 } catch {
   Write-Host ''
   Write-Host "Error: $_" -ForegroundColor Red
@@ -1423,19 +1459,47 @@ else
   fi
 fi
 
+# Builds the checkout in "$SRC_DIR" as it stands, with the portable patch already applied to it.
+# A clean git apply --check only proves the touched files still exist: a newer revision can accept
+# the patch and still fail to compile, so this returns non-zero and the caller retries on the pin.
+build_patched() {
+  (
+    cd "$SRC_DIR/launcher"
+    HORIZON_MSA_CLIENT_ID="" cargo build --release --bin horizon-launcher --target-dir "$SRC_DIR/launcher/target"
+  )
+  [ -x "$SRC_DIR/launcher/target/release/horizon-launcher" ] || return 1
+  mkdir -p "$BIN_DIR"
+  cp "$SRC_DIR/launcher/target/release/horizon-launcher" "$BIN_DIR/horizon-launcher"
+  chmod +x "$BIN_DIR/horizon-launcher"
+  printf '%s\n' "Patched portable binary written to $BIN_DIR/horizon-launcher"
+  return 0
+}
+
 cd "$SRC_DIR"
 git checkout -- launcher tools
 git apply --check "$PATCH_FILE" || { echo "The portable patch does not apply to this Horizon revision. Regenerate the ZIP from Horizon Portable Studio." >&2; exit 1; }
 git apply "$PATCH_FILE"
 
-export HORIZON_MSA_CLIENT_ID=""
-cd "$SRC_DIR/launcher"
-cargo build --release --bin horizon-launcher --target-dir "$SRC_DIR/launcher/target"
-
-mkdir -p "$BIN_DIR"
-cp "$SRC_DIR/launcher/target/release/horizon-launcher" "$BIN_DIR/horizon-launcher"
-chmod +x "$BIN_DIR/horizon-launcher"
-printf '%s\\n' "Patched portable binary written to $BIN_DIR/horizon-launcher"
+built_from="$(git rev-parse HEAD)"
+if ! build_patched; then
+  pin_file="$PORTABLE_ROOT/upstream-pin.txt"
+  pin=""
+  if [ -f "$pin_file" ]; then pin=$(grep -v "^#" "$pin_file" | grep -v "^[[:space:]]*$" | head -n1 | tr -d "[:space:]"); fi
+  pinned=0
+  if [ -n "$pin" ] && [ "$pin" != "$built_from" ] && git -C "$SRC_DIR" fetch --depth 1 origin "$pin"; then
+    echo "The newest Horizon build does not compile; using the pinned $pin, which is known to build with this patch." >&2
+    git -C "$SRC_DIR" reset --hard FETCH_HEAD
+    git -C "$SRC_DIR" checkout -- launcher tools
+    git -C "$SRC_DIR" apply "$PATCH_FILE"
+    build_patched && pinned=1
+  fi
+  if [ "$pinned" -ne 1 ]; then
+    git -C "$SRC_DIR" reset --hard "$built_from"
+    git -C "$SRC_DIR" checkout -- launcher tools
+    echo "cargo build failed. The portable launcher was left unchanged and bin/horizon-launcher was not updated." >&2
+    exit 1
+  fi
+fi
 `;
 }
 

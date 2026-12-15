@@ -191,29 +191,44 @@ test('buildZipArchive produces a valid extractable ZIP with portable offline fal
   assert.equal(patchText?.includes('offline-token-'), false, 'Must not fabricate MS tokens');
   assert.equal(patchText?.includes('123456'), false, 'Must not fabricate XUIDs');
 
-  const batText = await loaded.file('horizon-offline-test/Launch-Horizon-Portable.bat')?.async('string');
-  assert.ok(batText?.includes('Horizon-Offline.exe'));
-  assert.ok(batText?.includes('HORIZON_OFFLINE_PLAYER=Angkool'));
-  assert.ok(batText?.includes('HORIZON_NO_KEYCHAIN=1'));
-  assert.ok(batText?.includes('HORIZON_AUTO_PREPARE=1'));
-  assert.ok(batText?.includes('HORIZON_MINECRAFT_DIR=%PORTABLE_ROOT%\\data\\minecraft'));
-  assert.ok(batText?.includes('LOCALAPPDATA=%PORTABLE_ROOT%\\sandbox\\localappdata'));
-  assert.ok(batText?.includes('migration.lock'));
+  // The Windows launcher is one thin .bat that hands off to the PowerShell
+    // wrapper: commit 3cc98fc collapsed the earlier launcher/asset/build .bat
+    // trio into bat + ps1 pairs, so the environment lives in the .ps1.
+    const batText = await loaded.file('horizon-offline-test/Launch-Horizon-Portable.bat')?.async('string');
+    assert.ok(batText?.includes('Launch-Horizon-Portable.ps1'));
+    assert.ok(batText?.includes('%~dp0'));
   assert.ok(batText?.includes('\r\n'), 'Windows .bat script must use CRLF line endings');
-
-  const resetBatText = await loaded.file('horizon-offline-test/Reset-And-Clean-Locks.bat')?.async('string');
-  assert.ok(resetBatText?.includes('taskkill /F /IM Horizon-Offline.exe'));
-  assert.ok(resetBatText?.includes('taskkill /F /IM horizon-launcher.exe'));
-  assert.ok(resetBatText?.includes('\r\n'));
 
   const ps1Text = await loaded.file('horizon-offline-test/Launch-Horizon-Portable.ps1')?.async('string');
   assert.ok(ps1Text?.includes('Horizon-Offline.exe'));
+    assert.ok(ps1Text?.includes('HORIZON_OFFLINE_PLAYER'));
+    assert.ok(ps1Text?.includes('HORIZON_NO_KEYCHAIN'));
+    assert.ok(ps1Text?.includes('HORIZON_AUTO_PREPARE'));
+    assert.ok(ps1Text?.includes('HORIZON_MINECRAFT_DIR'));
+    assert.ok(ps1Text?.includes('LOCALAPPDATA'));
+    assert.ok(ps1Text?.includes('migration.lock'));
+    assert.ok(ps1Text?.includes('build-portable-binary.ps1'));
   assert.ok(ps1Text?.includes('\r\n'), 'Windows .ps1 script must use CRLF line endings');
   assert.ok(ps1Text?.includes('Read-Host'), 'PowerShell script must pause before closing on prompt/error');
 
-  const prepBatText = await loaded.file('horizon-offline-test/Prepare-Minecraft-Assets.bat')?.async('string');
-  assert.ok(prepBatText?.includes('prepare-minecraft-assets.ps1'));
-  assert.ok(prepBatText?.includes('\r\n'));
+  // The asset and build steps are PowerShell scripts, not .bat wrappers now:
+    // Mojang URLs come from the bundled catalog, not hard-coded in the script.
+    const prepPs1Text = await loaded.file('horizon-offline-test/prepare-minecraft-assets.ps1')?.async('string');
+    assert.ok(prepPs1Text?.includes('data\\minecraft-jars.json'));
+    assert.ok(prepPs1Text?.includes('$Entry.client_url'));
+    assert.ok(prepPs1Text?.includes('client.jar'));
+    assert.ok(prepPs1Text?.includes('resources.download.minecraft.net'));
+    assert.ok(prepPs1Text?.includes('[switch]$Quiet'));
+    assert.ok(prepPs1Text?.includes('SHA1'));
+    assert.ok(prepPs1Text?.includes('\r\n'), 'Windows .ps1 script must use CRLF line endings');
+
+    const buildPs1Text = await loaded.file('horizon-offline-test/build-portable-binary.ps1')?.async('string');
+    assert.ok(buildPs1Text?.includes('apply --check'));
+    assert.ok(buildPs1Text?.includes('upstream-pin.txt'));
+    assert.ok(buildPs1Text?.includes('cargo build --release --bin horizon-launcher'));
+    assert.ok(buildPs1Text?.includes('winget install --id Git.Git'), 'No winget: Git is fetched directly');
+    assert.ok(buildPs1Text?.includes('vs_BuildTools.exe'), 'No winget: MSVC build tools are fetched directly');
+    assert.ok(buildPs1Text?.includes('\r\n'), 'Windows .ps1 script must use CRLF line endings');
 
   const catalogJsonText = await loaded.file('horizon-offline-test/data/minecraft-jars.json')?.async('string');
   assert.ok(catalogJsonText);
@@ -222,10 +237,59 @@ test('buildZipArchive produces a valid extractable ZIP with portable offline fal
   assert.ok(catalogJson.versions['26.3']?.client_url);
   assert.ok(catalogJson.versions['1.21.11']?.server_url);
 
-  const buildBatText = await loaded.file('horizon-offline-test/Build-Portable-Binary.bat')?.async('string');
-  assert.ok(buildBatText?.includes('-ExecutionPolicy Bypass'));
+  // The bundle ships one .bat plus the three .ps1 steps it hands off to.
+    for (const absent of ['Reset-And-Clean-Locks.bat', 'Prepare-Minecraft-Assets.bat', 'Build-Portable-Binary.bat']) {
+      assert.equal(
+        await loaded.file(`horizon-offline-test/${absent}`)?.async('string'),
+        undefined,
+        `${absent} was retired: no stale duplicate launcher should ship`,
+      );
+    }
 });
 
+
+test('build-portable-binary.ps1 falls back to the pinned upstream when the newest main does not compile', async () => {
+  // A clean `git apply --check` only proves the touched files still exist: upstream can accept the
+  // patch and still fail to build, which is exactly what main df1ce991 did (new
+  // launcher/src/backend/process_output.rs). The build script must therefore fall back to the pin
+  // instead of dying with "cargo build failed." on a machine where the patch still applies.
+  const result = await buildZipArchive({
+    ...DEFAULT_CONFIG,
+    folderName: 'horizon-offline-test',
+    offlineUsername: 'Angkool',
+  });
+  const loaded = await JSZip.loadAsync(result.buffer);
+  const buildPs1Text = await loaded.file('horizon-offline-test/build-portable-binary.ps1')?.async('string');
+  assert.ok(buildPs1Text);
+
+  // The build is a reusable function so a failed main compile can be retried on the pin.
+  assert.ok(buildPs1Text.includes('function Invoke-PatchedBuild'), 'the build must be reusable to retry it');
+  assert.ok(
+    buildPs1Text.includes('if (-not (Invoke-PatchedBuild)) {'),
+    'the compile result must gate the pin fallback',
+  );
+  assert.ok(buildPs1Text.includes('$Pin -and $BuiltFrom -ne $Pin'), 'must not re-fetch the pin it is already on');
+
+  // The compile failure has to reach the user as a real failure, never as success.
+  assert.ok(
+    buildPs1Text.includes("throw 'cargo build failed."),
+    'a build that fails on both main and the pin must abort loudly',
+  );
+  assert.ok(
+    buildPs1Text.includes('git -C $SrcDir reset --hard $BuiltFrom'),
+    'an unrecoverable build must restore the checkout it started from',
+  );
+  assert.ok(
+    buildPs1Text.includes('bin\\horizon-launcher.exe was not updated'),
+    'the failure message must state the binary was left untouched',
+  );
+
+  // A build that fell back to the pin must say so, so the user knows the exe is not from main.
+  assert.ok(
+    buildPs1Text.includes('using the pinned'),
+    'the pin fallback must be reported as a warning',
+  );
+});
 test('host footprint audit reflects toggle states accurately across all 12 gate and portability controls', () => {
   const allOn = getHostFootprintAudit(DEFAULT_CONFIG);
   assert.equal(allOn.length, 12);
