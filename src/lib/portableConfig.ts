@@ -515,6 +515,21 @@ if ($PortableRoot.Length -gt 120) {
   Write-Host '[Warning] This folder path is long: native mod builds can fail over Windows'' 260-character limit. Move it to a short path like C:\\Horizon.' -ForegroundColor Yellow
 }
 
+# Reading origin/main must never abort the launcher when the machine is offline: Windows
+# PowerShell 5.1 turns redirected native stderr into a terminating error while the
+# preference is Stop, so relax it only around the call and treat any failure as unknown.
+function Get-RemoteMainSha {
+  $previous = $ErrorActionPreference
+  $ErrorActionPreference = 'Continue'
+  try {
+    $line = & git -C $SrcDir ls-remote origin main 2>$null | Select-Object -First 1
+  } finally {
+    $ErrorActionPreference = $previous
+  }
+  if (-not $line) { return '' }
+  return (([string]$line) -split '\\s+')[0]
+}
+
 try {
   $Dirs = @(
     (Join-Path $PortableRoot 'bin'),
@@ -611,6 +626,8 @@ ${config.autoPrepareOnInstall ? `  $env:HORIZON_AUTO_PREPARE = '1'
   $BuildScript = Join-Path $PortableRoot 'build-portable-binary.ps1'
   $PatchFile = Join-Path $PortableRoot 'patches\\horizon-portable-offline.patch'
   $PatchShaFile = Join-Path $BinDir '.patch-sha256'
+  $SrcDir = Join-Path $PortableRoot 'sandbox\\src-checkout'
+  $UpstreamShaFile = Join-Path $BinDir '.upstream-sha'
   $patchSha = if (Test-Path -LiteralPath $PatchFile) { (Get-FileHash -LiteralPath $PatchFile -Algorithm SHA256).Hash } else { '' }
   if ((Test-Path -LiteralPath $BuildScript) -and (Test-Path -LiteralPath $BinExe)) {
     $needsBuild = $false
@@ -618,11 +635,9 @@ ${config.autoPrepareOnInstall ? `  $env:HORIZON_AUTO_PREPARE = '1'
     if ($patchSha -and $patchSha -ne $builtSha) {
       $needsBuild = $true
     }
-    $SrcDir = Join-Path $PortableRoot 'sandbox\\src-checkout'
-    $UpstreamShaFile = Join-Path $BinDir '.upstream-sha'
+    $remoteSha = ''
     if ((Test-Path -LiteralPath (Join-Path $SrcDir '.git')) -and (Get-Command git -ErrorAction SilentlyContinue)) {
-      $remote = (git -C $SrcDir ls-remote origin main 2>$null | Select-Object -First 1)
-      $remoteSha = if ($remote) { ($remote -split '\\s+')[0] } else { '' }
+      $remoteSha = Get-RemoteMainSha
       $checkedSha = if (Test-Path -LiteralPath $UpstreamShaFile) { (Get-Content -LiteralPath $UpstreamShaFile -Raw).Trim() } else { '' }
       # Checked once per upstream commit: an unpatched newer one stays recorded,
       # so it is not rebuilt on every start until the studio's patch changes.
@@ -657,6 +672,12 @@ ${config.autoPrepareOnInstall ? `  $env:HORIZON_AUTO_PREPARE = '1'
     if ($patchSha) {
       New-Item -ItemType Directory -Path $BinDir -Force | Out-Null
       Set-Content -LiteralPath $PatchShaFile -Value $patchSha
+    }
+    # Record the upstream commit this first build checked, so the next start does not
+    # mistake the missing marker for a new upstream revision and rebuild again.
+    if ((Test-Path -LiteralPath (Join-Path $SrcDir '.git')) -and (Get-Command git -ErrorAction SilentlyContinue)) {
+      $firstRemoteSha = Get-RemoteMainSha
+      if ($firstRemoteSha) { Set-Content -LiteralPath $UpstreamShaFile -Value $firstRemoteSha }
     }
     $ExePath = $Candidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
     if (-not $ExePath) {
@@ -710,14 +731,31 @@ $Pin = if (Test-Path -LiteralPath $PinFile) {
   ''
 }
 
+# Native git calls that are expected to fail (missing ref, a patch that does not apply)
+# write to stderr. Windows PowerShell 5.1 turns redirected stderr into a terminating error
+# while the preference is Stop, so relax it only around the call and return the exit code.
+function Invoke-NativeQuiet {
+  $previous = $ErrorActionPreference
+  $ErrorActionPreference = 'Continue'
+  try {
+    $exe = [string]$args[0]
+    $rest = @($args | Select-Object -Skip 1 | ForEach-Object { [string]$_ })
+    $null = & $exe @rest 2>$null
+    $code = $LASTEXITCODE
+  } finally {
+    $ErrorActionPreference = $previous
+  }
+  return $code
+}
+
 # The patch creates tools/mixins/field-binding.patch, which Horizon does not have. Neither
 # 'reset --hard' nor 'checkout --' removes a file git does not track, so a checkout this
 # script already patched once keeps it and every later 'git apply' stops with 'already
 # exists in working directory' -- on every revision, which is why all three fallbacks
 # failed at once. Cleaning just that directory leaves the cargo target cache warm.
 function Reset-PatchableTree {
-  git -C $SrcDir checkout -- launcher tools crates
-  git -C $SrcDir clean -fd tools/mixins 2>$null | Out-Null
+  $null = Invoke-NativeQuiet git -C $SrcDir checkout -- launcher tools crates
+  $null = Invoke-NativeQuiet git -C $SrcDir clean -fd tools/mixins
 }
 
 try {
@@ -851,75 +889,101 @@ try {
     New-Item -ItemType Directory -Path $SandboxDir -Force | Out-Null
   }
 
-  if (-not (Test-Path -LiteralPath (Join-Path $SrcDir '.git'))) {
+  # Resets the checkout to one revision and returns whether the patch applies to it. The
+  # patch creates tools/mixins/field-binding.patch as an untracked file, so the clean in
+  # Reset-PatchableTree is what keeps repeated apply attempts from failing with "already exists".
+  function Set-PatchableRevision {
+    param([string]$Sha)
+    if ((Invoke-NativeQuiet git -C $SrcDir reset --hard $Sha) -ne 0) { return $false }
+    $null = Reset-PatchableTree
+    return ((Invoke-NativeQuiet git -C $SrcDir apply --check $PatchFile) -eq 0)
+  }
+
+  $HadCheckout = Test-Path -LiteralPath (Join-Path $SrcDir '.git')
+  if (-not $HadCheckout) {
     Write-Host 'Cloning horizon-rust/horizon into sandbox\\src-checkout...' -ForegroundColor Cyan
     git clone --depth 1 https://github.com/horizon-rust/horizon.git $SrcDir
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath (Join-Path $SrcDir '.git'))) {
+      throw 'Cloning the Horizon source failed.'
+    }
+  }
+
+  $Before = (git -C $SrcDir rev-parse HEAD).Trim()
+  $MainSha = ''
+  if (-not $HadCheckout) {
+    # A fresh clone already sits on the latest main.
+    $MainSha = $Before
   } else {
     Write-Host 'Fetching the latest horizon-rust/horizon main...' -ForegroundColor Cyan
-    git -C $SrcDir fetch --depth 1 origin main
-    if ($LASTEXITCODE -ne 0) { throw 'git fetch failed.' }
-    $Before = (git -C $SrcDir rev-parse HEAD).Trim()
-    $Remote = (git -C $SrcDir rev-parse FETCH_HEAD).Trim()
-    if ($Remote -ne $Before) {
-      git -C $SrcDir reset --hard FETCH_HEAD
-      if ($LASTEXITCODE -ne 0) { throw 'git reset failed.' }
-      Reset-PatchableTree
-      git -C $SrcDir apply --check $PatchFile
-      if ($LASTEXITCODE -ne 0 -and $Pin) {
-        # The patch is verified against one Horizon commit: use it when main has moved past it.
-        Write-Warning "The newest Horizon build cannot be patched yet; using the pinned $Pin."
-        git -C $SrcDir fetch --depth 1 origin $Pin
-        if ($LASTEXITCODE -eq 0) {
-          git -C $SrcDir reset --hard FETCH_HEAD
-          if ($LASTEXITCODE -ne 0) { throw 'git reset failed.' }
-          Reset-PatchableTree
-          git -C $SrcDir apply --check $PatchFile
-        }
-      }
-      if ($LASTEXITCODE -ne 0) {
-        # The portable patch is written for a Horizon revision: a newer one it
-        # does not fit is left unused until the studio's patch is regenerated.
-        Write-Warning "The newest Horizon build cannot be patched yet; staying on $Before."
-        git -C $SrcDir reset --hard $Before
-        if ($LASTEXITCODE -ne 0) { throw 'git reset failed.' }
-        Reset-PatchableTree
+    if ((Invoke-NativeQuiet git -C $SrcDir fetch --depth 1 origin main) -eq 0) {
+      $MainSha = ((& git -C $SrcDir rev-parse FETCH_HEAD) -join '').Trim()
+    } else {
+      Write-Warning 'Could not fetch the newest Horizon main.'
+    }
+  }
+
+  # Pick a revision the patch applies to: the newest main first, then the pin this bundle
+  # was verified against, then the checkout we already had.
+  $Chosen = ''
+  if ($MainSha -and (Set-PatchableRevision $MainSha)) {
+    $Chosen = $MainSha
+  }
+  if (-not $Chosen -and $Pin -and $Pin -ne $MainSha) {
+    $HavePin = ($Pin -eq $Before)
+    if (-not $HavePin) {
+      $HavePin = ((Invoke-NativeQuiet git -C $SrcDir cat-file -e "$Pin^{commit}") -eq 0)
+      if (-not $HavePin) {
+        $HavePin = ((Invoke-NativeQuiet git -C $SrcDir fetch --depth 1 origin $Pin) -eq 0)
       }
     }
+    if ($HavePin -and (Set-PatchableRevision $Pin)) {
+      $Chosen = $Pin
+      Write-Warning "The newest Horizon build cannot be patched yet; using the pinned $Pin."
+    }
+  }
+  if (-not $Chosen -and $Before -and $Before -ne $MainSha -and $Before -ne $Pin -and (Set-PatchableRevision $Before)) {
+    $Chosen = $Before
+    Write-Warning "The newest Horizon build cannot be patched yet; staying on $Before."
+  }
+  if (-not $Chosen) {
+    throw 'The portable patch does not apply to this Horizon revision. Regenerate the ZIP from Horizon Portable Studio.'
   }
 
   $LauncherDir = Join-Path $SrcDir 'launcher'
   Write-Host 'Applying portable & Microsoft-gate removal patch...' -ForegroundColor Cyan
-  Reset-PatchableTree
-  git -C $SrcDir apply --check $PatchFile
-  if ($LASTEXITCODE -ne 0) { throw 'The portable patch does not apply to this Horizon revision. Regenerate the ZIP from Horizon Portable Studio.' }
-  git -C $SrcDir apply $PatchFile
-  if ($LASTEXITCODE -ne 0) { throw 'Applying the portable patch failed.' }
-    # A patch that applies cleanly can still hit an upstream tree that does not compile: a clean
-    # apply only proves the files still exist, not that the build works. The pinned commit is known
-    # to compile against this patch, so a failed main build falls back to it instead of dying.
-    $BuiltFrom = (git -C $SrcDir rev-parse HEAD).Trim()
-    if (-not (Invoke-PatchedBuild)) {
-      $Pinned = $false
-      if ($Pin -and $BuiltFrom -ne $Pin) {
-        Write-Warning "The newest Horizon build does not compile; using the pinned $Pin, which is known to build with this patch."
-        git -C $SrcDir fetch --depth 1 origin $Pin
-        if ($LASTEXITCODE -eq 0) {
-          git -C $SrcDir reset --hard FETCH_HEAD
-          if ($LASTEXITCODE -eq 0) {
-            Reset-PatchableTree
-            git -C $SrcDir apply $PatchFile
-            $Pinned = Invoke-PatchedBuild
-          }
+  $null = Reset-PatchableTree
+  if ((Invoke-NativeQuiet git -C $SrcDir apply --check $PatchFile) -ne 0) { throw 'The portable patch does not apply to this Horizon revision. Regenerate the ZIP from Horizon Portable Studio.' }
+  if ((Invoke-NativeQuiet git -C $SrcDir apply $PatchFile) -ne 0) { throw 'Applying the portable patch failed.' }
+  # A patch that applies cleanly can still hit an upstream tree that does not compile: a clean
+  # apply only proves the files still exist, not that the build works. The pinned commit is known
+  # to compile against this patch, so a failed main build falls back to it instead of dying.
+  $BuiltFrom = (git -C $SrcDir rev-parse HEAD).Trim()
+  if (-not (Invoke-PatchedBuild)) {
+    $Pinned = $false
+    if ($Pin -and $BuiltFrom -ne $Pin) {
+      Write-Warning "The newest Horizon build does not compile; using the pinned $Pin, which is known to build with this patch."
+      $HavePin = ((Invoke-NativeQuiet git -C $SrcDir cat-file -e "$Pin^{commit}") -eq 0)
+      if (-not $HavePin) {
+        $HavePin = ((Invoke-NativeQuiet git -C $SrcDir fetch --depth 1 origin $Pin) -eq 0)
+      }
+      # The patch must apply to the pin before anything is built: building an unpatched
+      # tree by accident would report success for a stock launcher.
+      if ($HavePin -and (Set-PatchableRevision $Pin)) {
+        if ((Invoke-NativeQuiet git -C $SrcDir apply $PatchFile) -eq 0) {
+          $Pinned = Invoke-PatchedBuild
+        } else {
+          Write-Warning 'The pinned Horizon build could not be patched; not building it unpatched.'
         }
       }
-      if (-not $Pinned) {
-        # Neither the new revision nor the pin built: restore what we started from and stop without
-        # pretending success, so bin\\horizon-launcher.exe is never left half-updated.
-        git -C $SrcDir reset --hard $BuiltFrom
-        Reset-PatchableTree
-        throw 'cargo build failed. The portable launcher was left unchanged and bin\\horizon-launcher.exe was not updated.'
-      }
     }
+    if (-not $Pinned) {
+      # Neither the new revision nor the pin built: restore what we started from and stop without
+      # pretending success, so bin\\horizon-launcher.exe is never left half-updated.
+      $null = Invoke-NativeQuiet git -C $SrcDir reset --hard $BuiltFrom
+      $null = Reset-PatchableTree
+      throw 'cargo build failed. The portable launcher was left unchanged and bin\\horizon-launcher.exe was not updated.'
+    }
+  }
 } catch {
   Write-Host ''
   Write-Host "Error: $_" -ForegroundColor Red
@@ -1446,76 +1510,116 @@ command -v cargo >/dev/null 2>&1 || { echo "cargo still not found; open a new sh
 # The patch creates tools/mixins/field-binding.patch, which Horizon does not have. Neither
 # 'reset --hard' nor 'checkout --' removes a file git does not track, so a checkout this
 # script already patched once keeps it and every later 'git apply' stops with 'already
-# exists in working directory' -- on every revision, which is why all three fallbacks
-# failed at once. Cleaning just that directory leaves the cargo target cache warm.
+# exists in working directory'. Cleaning just that directory leaves the cargo target cache
+# warm. Every reset goes through these two helpers.
 reset_patchable_tree() {
   git -C "$SRC_DIR" checkout -- launcher tools crates
   git -C "$SRC_DIR" clean -fd tools/mixins 2>/dev/null || true
 }
 
+set_patchable_revision() {
+  git -C "$SRC_DIR" reset --hard "$1" >/dev/null 2>&1 || return 1
+  reset_patchable_tree
+  git -C "$SRC_DIR" apply --check "$PATCH_FILE" >/dev/null 2>&1 || return 1
+  return 0
+}
+
+pin_file="$PORTABLE_ROOT/upstream-pin.txt"
+pin=""
+if [ -f "$pin_file" ]; then pin=$(grep -v '^#' "$pin_file" | grep -v '^[[:space:]]*$' | head -n1 | tr -d '[:space:]'); fi
+
 mkdir -p "$PORTABLE_ROOT/sandbox"
+cloned=0
 if [ ! -d "$SRC_DIR/.git" ]; then
   git clone --depth 1 https://github.com/horizon-rust/horizon.git "$SRC_DIR"
+  if [ ! -d "$SRC_DIR/.git" ]; then echo "Cloning the Horizon source failed." >&2; exit 1; fi
+  cloned=1
+fi
+
+before=$(git -C "$SRC_DIR" rev-parse HEAD)
+main_sha=""
+if [ "$cloned" -eq 1 ]; then
+  # A fresh clone already sits on the latest main.
+  main_sha="$before"
 else
-  git -C "$SRC_DIR" fetch --depth 1 origin main
-  before=$(git -C "$SRC_DIR" rev-parse HEAD)
-  remote=$(git -C "$SRC_DIR" rev-parse FETCH_HEAD)
-  if [ "$remote" != "$before" ]; then
-    git -C "$SRC_DIR" reset --hard FETCH_HEAD
-    reset_patchable_tree
-    if ! git -C "$SRC_DIR" apply --check "$PATCH_FILE"; then
-      pin_file="$PORTABLE_ROOT/upstream-pin.txt"
-      pin=""
-      if [ -f "$pin_file" ]; then pin=$(grep -v '^#' "$pin_file" | grep -v '^[[:space:]]*$' | head -n1 | tr -d '[:space:]'); fi
-      if [ -n "$pin" ] && git -C "$SRC_DIR" fetch --depth 1 origin "$pin"; then
-        echo "The newest Horizon build cannot be patched yet; using the pinned $pin." >&2
-        git -C "$SRC_DIR" reset --hard FETCH_HEAD
-        reset_patchable_tree
-      fi
-    fi
-    if ! git -C "$SRC_DIR" apply --check "$PATCH_FILE"; then
-      echo "The newest Horizon build cannot be patched yet; staying on $before." >&2
-      git -C "$SRC_DIR" reset --hard "$before"
-    fi
+  if git -C "$SRC_DIR" fetch --depth 1 origin main; then
+    main_sha=$(git -C "$SRC_DIR" rev-parse FETCH_HEAD)
+  else
+    echo "Could not fetch the newest Horizon main." >&2
   fi
 fi
 
+# Pick a revision the patch applies to: the newest main first, then the pin this bundle
+# was verified against, then the checkout we already had.
+chosen=""
+if [ -n "$main_sha" ] && set_patchable_revision "$main_sha"; then
+  chosen="$main_sha"
+fi
+if [ -z "$chosen" ] && [ -n "$pin" ] && [ "$pin" != "$main_sha" ]; then
+  have_pin=0
+  if [ "$pin" = "$before" ]; then
+    have_pin=1
+  elif git -C "$SRC_DIR" cat-file -e "$pin^{commit}" 2>/dev/null || git -C "$SRC_DIR" fetch --depth 1 origin "$pin"; then
+    have_pin=1
+  fi
+  if [ "$have_pin" -eq 1 ] && set_patchable_revision "$pin"; then
+    chosen="$pin"
+    echo "The newest Horizon build cannot be patched yet; using the pinned $pin." >&2
+  fi
+fi
+if [ -z "$chosen" ] && [ -n "$before" ] && [ "$before" != "$main_sha" ] && [ "$before" != "$pin" ] && set_patchable_revision "$before"; then
+  chosen="$before"
+  echo "The newest Horizon build cannot be patched yet; staying on $before." >&2
+fi
+if [ -z "$chosen" ]; then
+  echo "The portable patch does not apply to this Horizon revision. Regenerate the ZIP from Horizon Portable Studio." >&2
+  exit 1
+fi
+
+cd "$SRC_DIR" || exit 1
+reset_patchable_tree
+git apply --check "$PATCH_FILE" || { echo "The portable patch does not apply to this Horizon revision. Regenerate the ZIP from Horizon Portable Studio." >&2; exit 1; }
+git apply "$PATCH_FILE" || { echo "Applying the portable patch failed." >&2; exit 1; }
+
 # Builds the checkout in "$SRC_DIR" as it stands, with the portable patch already applied to it.
-# A clean git apply --check only proves the touched files still exist: a newer revision can accept
-# the patch and still fail to compile, so this returns non-zero and the caller retries on the pin.
+# Cargo's exit status is authoritative: an older binary in launcher/target must never turn a
+# failed compile into a false success. A failed build makes the caller retry on the pin.
 build_patched() {
-  (
+  if ! (
     cd "$SRC_DIR/launcher"
     HORIZON_MSA_CLIENT_ID="" cargo build --release --bin horizon-launcher --target-dir "$SRC_DIR/launcher/target"
-  )
+  ); then
+    return 1
+  fi
   [ -x "$SRC_DIR/launcher/target/release/horizon-launcher" ] || return 1
   mkdir -p "$BIN_DIR"
   cp "$SRC_DIR/launcher/target/release/horizon-launcher" "$BIN_DIR/horizon-launcher"
   chmod +x "$BIN_DIR/horizon-launcher"
-  printf '%s\n' "Patched portable binary written to $BIN_DIR/horizon-launcher"
+  printf '%s\\n' "Patched portable binary written to $BIN_DIR/horizon-launcher"
   return 0
 }
 
-cd "$SRC_DIR"
-reset_patchable_tree
-git apply --check "$PATCH_FILE" || { echo "The portable patch does not apply to this Horizon revision. Regenerate the ZIP from Horizon Portable Studio." >&2; exit 1; }
-git apply "$PATCH_FILE"
-
 built_from="$(git rev-parse HEAD)"
 if ! build_patched; then
-  pin_file="$PORTABLE_ROOT/upstream-pin.txt"
-  pin=""
-  if [ -f "$pin_file" ]; then pin=$(grep -v "^#" "$pin_file" | grep -v "^[[:space:]]*$" | head -n1 | tr -d "[:space:]"); fi
   pinned=0
-  if [ -n "$pin" ] && [ "$pin" != "$built_from" ] && git -C "$SRC_DIR" fetch --depth 1 origin "$pin"; then
+  if [ -n "$pin" ] && [ "$pin" != "$built_from" ]; then
     echo "The newest Horizon build does not compile; using the pinned $pin, which is known to build with this patch." >&2
-    git -C "$SRC_DIR" reset --hard FETCH_HEAD
-    reset_patchable_tree
-    git -C "$SRC_DIR" apply "$PATCH_FILE"
-    build_patched && pinned=1
+    have_pin=0
+    if git -C "$SRC_DIR" cat-file -e "$pin^{commit}" 2>/dev/null || git -C "$SRC_DIR" fetch --depth 1 origin "$pin"; then
+      have_pin=1
+    fi
+    # The patch must apply to the pin before anything is built: building an unpatched tree by
+    # accident would report success for a stock launcher.
+    if [ "$have_pin" -eq 1 ] && set_patchable_revision "$pin"; then
+      if git -C "$SRC_DIR" apply "$PATCH_FILE"; then
+        if build_patched; then pinned=1; fi
+      else
+        echo "The pinned Horizon build could not be patched; not building it unpatched." >&2
+      fi
+    fi
   fi
   if [ "$pinned" -ne 1 ]; then
-    git -C "$SRC_DIR" reset --hard "$built_from"
+    git -C "$SRC_DIR" reset --hard "$built_from" >/dev/null 2>&1 || true
     reset_patchable_tree
     echo "cargo build failed. The portable launcher was left unchanged and bin/horizon-launcher was not updated." >&2
     exit 1

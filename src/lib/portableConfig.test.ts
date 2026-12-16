@@ -335,10 +335,69 @@ test('build-portable-binary.ps1 falls back to the pinned upstream when the newes
       });
       assert.ok(pairedResets >= 1, 'the reset helper must exist in both build scripts');
     }
-    // Every reset site must go through the helper, otherwise a run on a dirty tree keeps failing.
-    const resetCalls = (buildPs1Text.match(/Reset-PatchableTree\b/g)?.length ?? 0)
-      + (buildShText.match(/reset_patchable_tree\b/g)?.length ?? 0);
-    assert.ok(resetCalls >= 12, `the helper must be defined and used at every reset site, saw ${resetCalls}`);
+
+    // Every raw `reset --hard` must be followed by the clean helper: on a checkout that was
+    // patched once, reset alone keeps tools/mixins/field-binding.patch and the next apply fails.
+    const shResetHard = buildShText.split('\n').filter((l) => /git -C "?\$(?:SrcDir|SRC_DIR)"? reset --hard/.test(l));
+    assert.ok(shResetHard.length >= 2, 'the shell build resets for revision selection and restore');
+    for (const line of shResetHard) {
+      const i = buildShText.split('\n').indexOf(line);
+      const next = buildShText.split('\n').slice(i + 1).filter((l) => l.trim() !== '').slice(0, 2).join('\n');
+      assert.ok(/reset_patchable_tree/.test(next), `reset without clean helper: ${line.trim()}`);
+    }
+    const psResetHard = buildPs1Text.split('\n').filter((l) => /git -C \$\w+ reset --hard/.test(l));
+    assert.ok(psResetHard.length >= 2, 'the PowerShell build resets for revision selection and restore');
+    for (const line of psResetHard) {
+      const i = buildPs1Text.split('\n').indexOf(line);
+      const next = buildPs1Text.split('\n').slice(i + 1).filter((l) => l.trim() !== '').slice(0, 2).join('\n');
+      assert.ok(/Reset-PatchableTree/.test(next), `reset without clean helper: ${line.trim()}`);
+    }
+    assert.ok(
+      /function Set-PatchableRevision[\s\S]*?reset --hard[\s\S]*?Reset-PatchableTree[\s\S]*?apply --check/.test(buildPs1Text),
+      'revision selection must reset, clean and verify the patch before choosing a commit',
+    );
+    assert.ok(
+      /set_patchable_revision\(\) \{[\s\S]*?reset --hard[\s\S]*?reset_patchable_tree[\s\S]*?apply --check/.test(buildShText),
+      'revision selection must reset, clean and verify the patch before choosing a commit',
+    );
+  });
+
+  test('build scripts fall back to the pin on apply/compile failure and record first-build state', async () => {
+    const result = await buildZipArchive({
+      ...DEFAULT_CONFIG,
+      folderName: 'horizon-offline-test',
+      offlineUsername: 'Angkool',
+    });
+    const loaded = await JSZip.loadAsync(result.buffer);
+    const buildPs1Text = await loaded.file('horizon-offline-test/build-portable-binary.ps1')?.async('string');
+    const buildShText = await loaded.file('horizon-offline-test/build-portable-binary.sh')?.async('string');
+    const launchPs1Text = await loaded.file('horizon-offline-test/Launch-Horizon-Portable.ps1')?.async('string');
+    assert.ok(buildPs1Text && buildShText && launchPs1Text);
+
+    // POSIX build: a stale binary in launcher/target must not make a failed compile look successful.
+    assert.match(buildShText, /build_patched\(\) \{\s*if ! \(/);
+    assert.ok(buildShText.includes('if git -C "$SRC_DIR" apply "$PATCH_FILE"; then'));
+    assert.ok(buildShText.includes('not building it unpatched'));
+
+    // A fresh clone sits on main without a fetch, so pin selection must not depend on FETCH_HEAD differing.
+    assert.ok(buildPs1Text.includes('$MainSha = $Before'));
+    assert.ok(buildShText.includes('main_sha="$before"'));
+
+    // The pin is only built after its patch is verified and applied, or the exe would be unpatched stock.
+    assert.ok(buildPs1Text.includes('if ($HavePin -and (Set-PatchableRevision $Pin)) {'));
+    assert.ok(buildPs1Text.includes('$Pinned = Invoke-PatchedBuild'));
+    assert.ok(buildPs1Text.includes("Write-Warning 'The pinned Horizon build could not be patched; not building it unpatched.'"));
+    assert.ok(buildShText.includes('if [ "$have_pin" -eq 1 ] && set_patchable_revision "$pin"; then'));
+
+    // Reading origin/main must not abort launch on an offline machine; native calls that can
+    // fail must relax Stop so Windows PowerShell 5.1 does not turn redirected stderr into throw.
+    assert.ok(buildPs1Text.includes('function Invoke-NativeQuiet'));
+    assert.ok(buildPs1Text.includes('if ((Invoke-NativeQuiet git -C $SrcDir reset --hard $Sha) -ne 0) { return $false }'));
+    assert.ok(launchPs1Text.includes('function Get-RemoteMainSha'));
+    assert.ok(launchPs1Text.includes("$ErrorActionPreference = 'Continue'"));
+
+    // The first-run build records the upstream commit it checked, so the next start does not rebuild.
+    assert.ok(launchPs1Text.includes('Set-Content -LiteralPath $UpstreamShaFile -Value $firstRemoteSha'));
   });
 test('host footprint audit reflects toggle states accurately across all 12 gate and portability controls', () => {
   const allOn = getHostFootprintAudit(DEFAULT_CONFIG);

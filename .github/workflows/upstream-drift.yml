@@ -2,17 +2,16 @@ name: Upstream drift
 
 on:
   schedule:
-    # Daily: has Horizon main moved past the portable launcher patch? Applicability only, because
-    # it is cheap; a tree that applies cleanly can still fail to compile.
+    # Daily: has Horizon main moved past the portable launcher patch? Applicability only; a
+    # tree that applies cleanly can still fail to compile.
     - cron: '17 6 * * *'
-    # Weekly: prove the patched tree actually builds. Horizon main df1ce991 applied cleanly and
-    # then failed to build, which an applicability-only check reported as healthy, so compiling
-    # stays out of the daily run.
+    # Weekly: prove the patched tree actually compiles on Windows, the platform the portable
+    # launcher is built for (#[cfg(windows)] code does not compile-check on Linux).
     - cron: '17 5 * * 1'
   workflow_dispatch:
     inputs:
       compile:
-        description: 'Build the patched tree too (slow, needs Rust)'
+        description: 'Compile the patched tree too (slow, needs Rust)'
         type: boolean
         default: false
 
@@ -22,44 +21,57 @@ permissions:
 
 jobs:
   check:
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: latest
-      - name: Fetch Horizon main (the sources the patch touches)
-        run: |
-          git clone --depth 1 --filter=blob:none --sparse https://github.com/horizon-rust/horizon.git upstream
-          git -C upstream sparse-checkout set launcher crates/horizon-mod-package
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Fetch Horizon main (the full tree: the patch's crates have path dependencies)
+        shell: bash
+        run: git clone --depth 1 https://github.com/horizon-rust/horizon.git upstream
       - name: Check the portable patch applies to it
         id: check
-        continue-on-error: true
-        run: bun scripts/check-upstream.ts upstream
+        shell: bash
+        # Exit 1 means upstream drift; the report step handles it. Exit 2 is a harness error
+        # and fails this step so it never turns into a false drift issue.
+        run: |
+          set +e
+          bun scripts/check-upstream.ts upstream
+          code=$?
+          set -e
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          if [ "$code" -eq 1 ]; then exit 0; fi
+          exit "$code"
       - name: Check the patched tree compiles
         id: compile
-        # The weekly schedule proves the patched tree builds; the daily one and default manual
-        # runs stay on the cheap applicability check.
-        if: inputs.compile || github.event.schedule == '17 5 * * 1'
-        continue-on-error: true
-        run: bun scripts/check-upstream.ts upstream --compile
-      - name: Report the patch no longer applying
-        # A check failure or a compile failure both mean the pin is now the only thing that
-        # builds; a compile step that was skipped says nothing, so it must not suppress the report.
-        if: steps.check.outcome == 'failure' || steps.compile.outcome == 'failure'
+        if: steps.check.outputs.code == '0' && (inputs.compile || github.event.schedule == '17 5 * * 1')
+        shell: bash
+        run: |
+          set +e
+          bun scripts/check-upstream.ts upstream --compile
+          code=$?
+          set -e
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          if [ "$code" -eq 1 ]; then exit 0; fi
+          exit "$code"
+      - name: Report the Horizon drift
+        if: steps.check.outputs.code == '1' || steps.compile.outputs.code == '1'
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if [ "${{ steps.compile.outcome }}" = 'failure' ]; then
-            body="The upstream check could not build Horizon main with the portable launcher patch applied, even though the patch applied cleanly.
-          A patch that applies cleanly can still land on a tree that does not compile: bundles fall back to \`UPSTREAM_PIN\` until then, so fix the patch (or move the pin) rather than shipping the broken tree.
-          Run: https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-          else
+          if [ "${{ steps.check.outputs.code }}" = "1" ]; then
             body="The daily upstream check could not apply the portable launcher patch to the latest Horizon main.
           Regenerate the patch, then update \`UPSTREAM_PIN\` in \`src/lib/portableConfig.ts\` to the new verified commit (bundles fall back to the pin until then).
           Run: https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          else
+            body="The weekly Windows compile check could not build Horizon main with the portable launcher patch applied (or the unpatched tree fails too).
+          Bundles fall back to \`UPSTREAM_PIN\` until this is fixed. If only the patched tree fails, regenerate the patch; if the unpatched tree fails too, wait for Horizon to fix it or move the pin.
+          Run: https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           fi
-          title='Portable patch no longer applies to Horizon main'
+          title='Horizon upstream drift: portable launcher patch needs updating'
           number=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "$title in:title" --json number --jq '.[0].number')
           if [ -n "$number" ]; then
             gh issue comment "$number" --repo "$GITHUB_REPOSITORY" --body "$body"
