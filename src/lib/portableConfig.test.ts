@@ -290,6 +290,56 @@ test('build-portable-binary.ps1 falls back to the pinned upstream when the newes
     'the pin fallback must be reported as a warning',
   );
 });
+
+  test('build-portable-binary.ps1 resets the tree before applying the patch', async () => {
+    // The portable patch creates tools/mixins/field-binding.patch as a *new* file. `git reset --hard`
+    // and `git checkout -- <paths>` only restore tracked files, so the untracked leftover survives
+    // every reset in the update cascade and `git apply` aborts with "already exists in working
+    // directory" - on a checkout that was already patched once, even on the verified pin.
+    const result = await buildZipArchive({
+      ...DEFAULT_CONFIG,
+      folderName: 'horizon-offline-test',
+      offlineUsername: 'Angkool',
+    });
+    const loaded = await JSZip.loadAsync(result.buffer);
+    const buildPs1Text = await loaded.file('horizon-offline-test/build-portable-binary.ps1')?.async('string');
+    assert.ok(buildPs1Text);
+    const buildShText = await loaded.file('horizon-offline-test/build-portable-binary.sh')?.async('string');
+    assert.ok(buildShText);
+
+    assert.ok(
+      buildPs1Text.includes('function Reset-PatchableTree'),
+      'the reset must be a shared helper, not copy-pasted at each apply',
+    );
+    assert.ok(
+      buildShText.includes('reset_patchable_tree()'),
+      'the shell build needs the same helper as the PowerShell build',
+    );
+    for (const script of [buildPs1Text, buildShText]) {
+      assert.ok(
+        /clean -fd tools\/mixins/.test(script),
+        'the reset must remove the untracked file the patch creates',
+      );
+      // Every checkout reset must be paired with the clean that removes the untracked file the
+      // patch creates. That pairing is what the old `checkout -- launcher tools` lines lacked.
+      const lines = script.split('\n');
+      let pairedResets = 0;
+      lines.forEach((line, i) => {
+        if (!/git -C "?\$?(SrcDir|SRC_DIR)"? checkout -- launcher tools( crates)?\s*$/.test(line.trim())) return;
+        const nextLines = lines.slice(i + 1).filter((l) => l.trim() !== '');
+        assert.ok(
+          nextLines.some((l) => /clean -fd tools\/mixins/.test(l.trim())),
+          'a checkout reset must be followed by the clean of the path the patch creates',
+        );
+        pairedResets += 1;
+      });
+      assert.ok(pairedResets >= 1, 'the reset helper must exist in both build scripts');
+    }
+    // Every reset site must go through the helper, otherwise a run on a dirty tree keeps failing.
+    const resetCalls = (buildPs1Text.match(/Reset-PatchableTree\b/g)?.length ?? 0)
+      + (buildShText.match(/reset_patchable_tree\b/g)?.length ?? 0);
+    assert.ok(resetCalls >= 12, `the helper must be defined and used at every reset site, saw ${resetCalls}`);
+  });
 test('host footprint audit reflects toggle states accurately across all 12 gate and portability controls', () => {
   const allOn = getHostFootprintAudit(DEFAULT_CONFIG);
   assert.equal(allOn.length, 12);

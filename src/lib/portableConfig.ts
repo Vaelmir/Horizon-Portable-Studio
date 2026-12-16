@@ -710,6 +710,16 @@ $Pin = if (Test-Path -LiteralPath $PinFile) {
   ''
 }
 
+# The patch creates tools/mixins/field-binding.patch, which Horizon does not have. Neither
+# 'reset --hard' nor 'checkout --' removes a file git does not track, so a checkout this
+# script already patched once keeps it and every later 'git apply' stops with 'already
+# exists in working directory' -- on every revision, which is why all three fallbacks
+# failed at once. Cleaning just that directory leaves the cargo target cache warm.
+function Reset-PatchableTree {
+  git -C $SrcDir checkout -- launcher tools crates
+  git -C $SrcDir clean -fd tools/mixins 2>$null | Out-Null
+}
+
 try {
   if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
     Write-Host ''
@@ -853,7 +863,7 @@ try {
     if ($Remote -ne $Before) {
       git -C $SrcDir reset --hard FETCH_HEAD
       if ($LASTEXITCODE -ne 0) { throw 'git reset failed.' }
-      git -C $SrcDir checkout -- launcher tools
+      Reset-PatchableTree
       git -C $SrcDir apply --check $PatchFile
       if ($LASTEXITCODE -ne 0 -and $Pin) {
         # The patch is verified against one Horizon commit: use it when main has moved past it.
@@ -862,7 +872,7 @@ try {
         if ($LASTEXITCODE -eq 0) {
           git -C $SrcDir reset --hard FETCH_HEAD
           if ($LASTEXITCODE -ne 0) { throw 'git reset failed.' }
-          git -C $SrcDir checkout -- launcher tools
+          Reset-PatchableTree
           git -C $SrcDir apply --check $PatchFile
         }
       }
@@ -872,13 +882,14 @@ try {
         Write-Warning "The newest Horizon build cannot be patched yet; staying on $Before."
         git -C $SrcDir reset --hard $Before
         if ($LASTEXITCODE -ne 0) { throw 'git reset failed.' }
+        Reset-PatchableTree
       }
     }
   }
 
   $LauncherDir = Join-Path $SrcDir 'launcher'
   Write-Host 'Applying portable & Microsoft-gate removal patch...' -ForegroundColor Cyan
-  git -C $SrcDir checkout -- launcher tools
+  Reset-PatchableTree
   git -C $SrcDir apply --check $PatchFile
   if ($LASTEXITCODE -ne 0) { throw 'The portable patch does not apply to this Horizon revision. Regenerate the ZIP from Horizon Portable Studio.' }
   git -C $SrcDir apply $PatchFile
@@ -895,7 +906,7 @@ try {
         if ($LASTEXITCODE -eq 0) {
           git -C $SrcDir reset --hard FETCH_HEAD
           if ($LASTEXITCODE -eq 0) {
-            git -C $SrcDir checkout -- launcher tools
+            Reset-PatchableTree
             git -C $SrcDir apply $PatchFile
             $Pinned = Invoke-PatchedBuild
           }
@@ -905,7 +916,7 @@ try {
         # Neither the new revision nor the pin built: restore what we started from and stop without
         # pretending success, so bin\\horizon-launcher.exe is never left half-updated.
         git -C $SrcDir reset --hard $BuiltFrom
-        git -C $SrcDir checkout -- launcher tools
+        Reset-PatchableTree
         throw 'cargo build failed. The portable launcher was left unchanged and bin\\horizon-launcher.exe was not updated.'
       }
     }
@@ -1432,6 +1443,16 @@ if ! command -v cargo >/dev/null 2>&1; then
 fi
 command -v cargo >/dev/null 2>&1 || { echo "cargo still not found; open a new shell and retry." >&2; exit 1; }
 
+# The patch creates tools/mixins/field-binding.patch, which Horizon does not have. Neither
+# 'reset --hard' nor 'checkout --' removes a file git does not track, so a checkout this
+# script already patched once keeps it and every later 'git apply' stops with 'already
+# exists in working directory' -- on every revision, which is why all three fallbacks
+# failed at once. Cleaning just that directory leaves the cargo target cache warm.
+reset_patchable_tree() {
+  git -C "$SRC_DIR" checkout -- launcher tools crates
+  git -C "$SRC_DIR" clean -fd tools/mixins 2>/dev/null || true
+}
+
 mkdir -p "$PORTABLE_ROOT/sandbox"
 if [ ! -d "$SRC_DIR/.git" ]; then
   git clone --depth 1 https://github.com/horizon-rust/horizon.git "$SRC_DIR"
@@ -1441,7 +1462,7 @@ else
   remote=$(git -C "$SRC_DIR" rev-parse FETCH_HEAD)
   if [ "$remote" != "$before" ]; then
     git -C "$SRC_DIR" reset --hard FETCH_HEAD
-    git -C "$SRC_DIR" checkout -- launcher tools
+    reset_patchable_tree
     if ! git -C "$SRC_DIR" apply --check "$PATCH_FILE"; then
       pin_file="$PORTABLE_ROOT/upstream-pin.txt"
       pin=""
@@ -1449,7 +1470,7 @@ else
       if [ -n "$pin" ] && git -C "$SRC_DIR" fetch --depth 1 origin "$pin"; then
         echo "The newest Horizon build cannot be patched yet; using the pinned $pin." >&2
         git -C "$SRC_DIR" reset --hard FETCH_HEAD
-        git -C "$SRC_DIR" checkout -- launcher tools
+        reset_patchable_tree
       fi
     fi
     if ! git -C "$SRC_DIR" apply --check "$PATCH_FILE"; then
@@ -1476,7 +1497,7 @@ build_patched() {
 }
 
 cd "$SRC_DIR"
-git checkout -- launcher tools
+reset_patchable_tree
 git apply --check "$PATCH_FILE" || { echo "The portable patch does not apply to this Horizon revision. Regenerate the ZIP from Horizon Portable Studio." >&2; exit 1; }
 git apply "$PATCH_FILE"
 
@@ -1489,13 +1510,13 @@ if ! build_patched; then
   if [ -n "$pin" ] && [ "$pin" != "$built_from" ] && git -C "$SRC_DIR" fetch --depth 1 origin "$pin"; then
     echo "The newest Horizon build does not compile; using the pinned $pin, which is known to build with this patch." >&2
     git -C "$SRC_DIR" reset --hard FETCH_HEAD
-    git -C "$SRC_DIR" checkout -- launcher tools
+    reset_patchable_tree
     git -C "$SRC_DIR" apply "$PATCH_FILE"
     build_patched && pinned=1
   fi
   if [ "$pinned" -ne 1 ]; then
     git -C "$SRC_DIR" reset --hard "$built_from"
-    git -C "$SRC_DIR" checkout -- launcher tools
+    reset_patchable_tree
     echo "cargo build failed. The portable launcher was left unchanged and bin/horizon-launcher was not updated." >&2
     exit 1
   fi
