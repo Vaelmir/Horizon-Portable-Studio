@@ -838,7 +838,7 @@ try {
         return $false
       }
       New-Item -ItemType Directory -Path $BinDir -Force | Out-Null
-      Copy-Item -LiteralPath (Join-Path $TargetDir 'release\horizon-launcher.exe') -Destination $OutExe -Force
+      Copy-Item -LiteralPath (Join-Path $TargetDir 'release\\horizon-launcher.exe') -Destination $OutExe -Force
       Write-Host "Success! Patched portable binary written to $OutExe" -ForegroundColor Green
       return $true
     } finally {
