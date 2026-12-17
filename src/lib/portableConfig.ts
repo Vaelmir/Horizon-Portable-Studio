@@ -530,6 +530,18 @@ function Get-RemoteMainSha {
   return (([string]$line) -split '\\s+')[0]
 }
 
+function Get-BuiltSha {
+  $previous = $ErrorActionPreference
+  $ErrorActionPreference = 'Continue'
+  try {
+    $line = & git -C $SrcDir rev-parse HEAD 2>$null | Select-Object -First 1
+  } finally {
+    $ErrorActionPreference = $previous
+  }
+  if (-not $line) { return '' }
+  return (([string]$line) -replace '\s+$', '').Trim()
+}
+
 try {
   $Dirs = @(
     (Join-Path $PortableRoot 'bin'),
@@ -628,61 +640,81 @@ ${config.autoPrepareOnInstall ? `  $env:HORIZON_AUTO_PREPARE = '1'
   $PatchShaFile = Join-Path $BinDir '.patch-sha256'
   $SrcDir = Join-Path $PortableRoot 'sandbox\\src-checkout'
   $UpstreamShaFile = Join-Path $BinDir '.upstream-sha'
+  $BuildPinFile = Join-Path $BinDir '.build-pin'
+  $PinFile = Join-Path $PortableRoot 'upstream-pin.txt'
+  $PinSha = ''
+  if (Test-Path -LiteralPath $PinFile) {
+    $PinLine = Get-Content -LiteralPath $PinFile | Where-Object { $_.Trim() -and -not $_.Trim().StartsWith('#') } | Select-Object -First 1
+    if ($null -ne $PinLine) { $PinSha = $PinLine.Trim() }
+  }
   $patchSha = if (Test-Path -LiteralPath $PatchFile) { (Get-FileHash -LiteralPath $PatchFile -Algorithm SHA256).Hash } else { '' }
-  if ((Test-Path -LiteralPath $BuildScript) -and (Test-Path -LiteralPath $BinExe)) {
-    $needsBuild = $false
-    $builtSha = if (Test-Path -LiteralPath $PatchShaFile) { (Get-Content -LiteralPath $PatchShaFile -Raw).Trim() } else { '' }
-    if ($patchSha -and $patchSha -ne $builtSha) {
+  if (-not $patchSha) {
+    throw 'The portable patch file is missing or unreadable. Refusing to build an unpatched launcher.'
+  }
+  $needsBuild = $false
+  if (Test-Path -LiteralPath $BinExe) {
+    $builtPatchSha = if (Test-Path -LiteralPath $PatchShaFile) { (Get-Content -LiteralPath $PatchShaFile -Raw).Trim() } else { '' }
+    if ($patchSha -and $patchSha -ne $builtPatchSha) {
       $needsBuild = $true
     }
+    $builtUpstreamSha = if (Test-Path -LiteralPath $UpstreamShaFile) { (Get-Content -LiteralPath $UpstreamShaFile -Raw).Trim() } else { '' }
+    if (-not $builtUpstreamSha) {
+      $needsBuild = $true
+    }
+    $builtPinSha = if (Test-Path -LiteralPath $BuildPinFile) { (Get-Content -LiteralPath $BuildPinFile -Raw).Trim() } else { '' }
     $remoteSha = ''
     if ((Test-Path -LiteralPath (Join-Path $SrcDir '.git')) -and (Get-Command git -ErrorAction SilentlyContinue)) {
       $remoteSha = Get-RemoteMainSha
-      $checkedSha = if (Test-Path -LiteralPath $UpstreamShaFile) { (Get-Content -LiteralPath $UpstreamShaFile -Raw).Trim() } else { '' }
-      # Checked once per upstream commit: an unpatched newer one stays recorded,
-      # so it is not rebuilt on every start until the studio's patch changes.
-      if ($remoteSha -and $remoteSha -ne $checkedSha) {
+    }
+    # A pin-built revision is a deliberate stable target: remote main moving must
+    # not force a rebuild while it is still the pin and the patch is unchanged. A
+    # main-built revision rebuilds when remote main moves. If the recorded build
+    # came from an older pin, rebuild even offline so the new pin is used.
+    $pinBuilt = $builtUpstreamSha -and $builtPinSha -and $builtPinSha -eq $PinSha -and $builtUpstreamSha -eq $PinSha
+    $mainBuilt = $builtUpstreamSha -and -not $builtPinSha -and $remoteSha -and $builtUpstreamSha -eq $remoteSha
+    if ($remoteSha) {
+      if (-not ($pinBuilt -or $mainBuilt)) {
         $needsBuild = $true
       }
+    } elseif ($builtPinSha -and $builtPinSha -ne $PinSha) {
+      $needsBuild = $true
     }
-    if ($needsBuild) {
-      Write-Host 'Updating the Horizon launcher to the latest version (a few minutes)...' -ForegroundColor Cyan
-      & $BuildScript
-      if ($LASTEXITCODE -ne 0) { throw 'The launcher update failed. Review the messages above.' }
-      if ($patchSha) { Set-Content -LiteralPath $PatchShaFile -Value $patchSha }
-      if ($remoteSha) { Set-Content -LiteralPath $UpstreamShaFile -Value $remoteSha }
-    }
+  } else {
+    $needsBuild = $true
   }
 
-  $Candidates = @(
-    (Join-Path $PortableRoot 'Horizon-Offline.exe'),
-    (Join-Path $PortableRoot 'bin\\Horizon-Offline.exe'),
-    (Join-Path $PortableRoot 'bin\\horizon-launcher.exe'),
-    (Join-Path $PortableRoot 'horizon-launcher.exe')
-  )
-  $ExePath = $Candidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
-
-  if (-not $ExePath) {
-    Write-Host 'First run: setting up Horizon...' -ForegroundColor Cyan
+  if ($needsBuild) {
+    if (-not (Test-Path -LiteralPath $BuildScript)) {
+      throw 'The launcher needs an update but build-portable-binary.ps1 is missing. Refusing to launch a stale binary.'
+    }
+    if (Test-Path -LiteralPath $BinExe) {
+      Write-Host 'Updating the Horizon launcher to the latest version (a few minutes)...' -ForegroundColor Cyan
+    } else {
+      Write-Host 'First run: setting up Horizon...' -ForegroundColor Cyan
+    }
     $PrepareScript = Join-Path $PortableRoot 'prepare-minecraft-assets.ps1'
-    if (Test-Path -LiteralPath $PrepareScript) {
+    if (-not (Test-Path -LiteralPath $BinExe) -and (Test-Path -LiteralPath $PrepareScript)) {
       & $PrepareScript -Quiet
     }
-    & (Join-Path $PortableRoot 'build-portable-binary.ps1')
-    if ($patchSha) {
-      New-Item -ItemType Directory -Path $BinDir -Force | Out-Null
-      Set-Content -LiteralPath $PatchShaFile -Value $patchSha
+    & $BuildScript
+    if ($LASTEXITCODE -ne 0) { throw 'The launcher build failed. Review the messages above, then run Launch-Horizon-Portable.bat again.' }
+    $builtSha = Get-BuiltSha
+    if (-not $builtSha) { throw 'Could not read the built revision. Review the messages above.' }
+    if (-not (Test-Path -LiteralPath $BinExe)) {
+      throw 'The launcher build finished but the patched horizon-launcher.exe was not produced. Refusing to launch an unpatched binary.'
     }
-    # Record the upstream commit this first build checked, so the next start does not
-    # mistake the missing marker for a new upstream revision and rebuild again.
-    if ((Test-Path -LiteralPath (Join-Path $SrcDir '.git')) -and (Get-Command git -ErrorAction SilentlyContinue)) {
-      $firstRemoteSha = Get-RemoteMainSha
-      if ($firstRemoteSha) { Set-Content -LiteralPath $UpstreamShaFile -Value $firstRemoteSha }
-    }
-    $ExePath = $Candidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
-    if (-not $ExePath) {
-      throw 'The launcher was not built. Review the messages above, then run Launch-Horizon-Portable.bat again.'
-    }
+    Set-Content -LiteralPath $UpstreamShaFile -Value $builtSha
+    $buildPin = ''
+    if ($builtSha -eq $PinSha) { $buildPin = $PinSha }
+    Set-Content -LiteralPath $BuildPinFile -Value $buildPin
+    Set-Content -LiteralPath $PatchShaFile -Value $patchSha
+  }
+
+  # The patched build is the only executable the launcher will run; the build gate
+  # above produces or refuses it.
+  $ExePath = $BinExe
+  if (-not $ExePath) {
+    throw 'No patched Horizon launcher build found. Review the messages above, then run Launch-Horizon-Portable.bat again.'
   }
 
   # Open the launcher in its own window and close this setup console.
@@ -725,10 +757,10 @@ $PatchFile = Join-Path $PortableRoot 'patches\\horizon-portable-offline.patch'
 $BinDir = Join-Path $PortableRoot 'bin'
 $OutExe = Join-Path $BinDir 'horizon-launcher.exe'
 $PinFile = Join-Path $PortableRoot 'upstream-pin.txt'
-$Pin = if (Test-Path -LiteralPath $PinFile) {
-  (Get-Content -LiteralPath $PinFile | Where-Object { $_.Trim() -and -not $_.Trim().StartsWith('#') } | Select-Object -First 1).Trim()
-} else {
-  ''
+$Pin = ''
+if (Test-Path -LiteralPath $PinFile) {
+  $PinLine = Get-Content -LiteralPath $PinFile | Where-Object { $_.Trim() -and -not $_.Trim().StartsWith('#') } | Select-Object -First 1
+  if ($null -ne $PinLine) { $Pin = $PinLine.Trim() }
 }
 
 # Native git calls that are expected to fail (missing ref, a patch that does not apply)

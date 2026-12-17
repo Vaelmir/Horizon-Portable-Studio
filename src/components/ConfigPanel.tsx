@@ -89,7 +89,7 @@ const GATE_AND_FOOTPRINT_TOGGLES: ToggleOption[] = [
     key: 'includeUpstreamBinary',
     label: 'Pre-bundle official Horizon Launcher installer in bin/ (~82 MB)',
     detail:
-      'Includes the upstream Windows installer in the ZIP; run Build-Portable-Binary.bat once with Rust to compile Horizon-Offline.exe with full offline identities.',
+      'Includes the upstream Windows installer in the ZIP; the one-click launcher builds the patched horizon-launcher.exe on first run, using full offline identities.',
   },
   {
     key: 'bundleMinecraftJars',

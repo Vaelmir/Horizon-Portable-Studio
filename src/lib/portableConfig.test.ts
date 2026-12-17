@@ -200,7 +200,7 @@ test('buildZipArchive produces a valid extractable ZIP with portable offline fal
   assert.ok(batText?.includes('\r\n'), 'Windows .bat script must use CRLF line endings');
 
   const ps1Text = await loaded.file('horizon-offline-test/Launch-Horizon-Portable.ps1')?.async('string');
-  assert.ok(ps1Text?.includes('Horizon-Offline.exe'));
+  assert.ok(ps1Text?.includes('horizon-launcher.exe'));
     assert.ok(ps1Text?.includes('HORIZON_OFFLINE_PLAYER'));
     assert.ok(ps1Text?.includes('HORIZON_NO_KEYCHAIN'));
     assert.ok(ps1Text?.includes('HORIZON_AUTO_PREPARE'));
@@ -396,9 +396,70 @@ test('build-portable-binary.ps1 falls back to the pinned upstream when the newes
     assert.ok(launchPs1Text.includes('function Get-RemoteMainSha'));
     assert.ok(launchPs1Text.includes("$ErrorActionPreference = 'Continue'"));
 
-    // The first-run build records the upstream commit it checked, so the next start does not rebuild.
-    assert.ok(launchPs1Text.includes('Set-Content -LiteralPath $UpstreamShaFile -Value $firstRemoteSha'));
+    // The first-run build records the revision actually built (main or pin), not remote main.
+    assert.ok(launchPs1Text.includes('Set-Content -LiteralPath $UpstreamShaFile -Value $builtSha'));
   });
+
+test('Launch-Horizon-Portable.ps1 records the built revision and avoids rebuilding on a pin fallback', async () => {
+  const result = await buildZipArchive({
+    ...DEFAULT_CONFIG,
+    folderName: 'horizon-offline-test',
+    offlineUsername: 'Angkool',
+  });
+  const loaded = await JSZip.loadAsync(result.buffer);
+  const launchPs1Text = await loaded.file('horizon-offline-test/Launch-Horizon-Portable.ps1')?.async('string');
+  const buildPs1Text = await loaded.file('horizon-offline-test/build-portable-binary.ps1')?.async('string');
+  assert.ok(launchPs1Text);
+  assert.ok(buildPs1Text);
+
+  // The marker is written from the checkout HEAD after a successful build, so a pin
+  // fallback records the pin instead of pretending the build came from remote main.
+  assert.ok(launchPs1Text.includes('function Get-BuiltSha'), 'built revision helper must exist');
+  assert.ok(launchPs1Text.includes('$builtSha = Get-BuiltSha'), 'built revision must be read after build');
+  assert.ok(
+    launchPs1Text.includes('Set-Content -LiteralPath $UpstreamShaFile -Value $builtSha'),
+    'the upstream marker must record the built revision',
+  );
+  assert.ok(
+    !launchPs1Text.includes('Set-Content -LiteralPath $UpstreamShaFile -Value $remoteSha'),
+    'remote main must not be written as the built revision',
+  );
+
+  // A pin fallback is deliberate: remote main moving must not force a rebuild while
+  // the build is still the pin and the patch is unchanged. A main-built revision
+  // still rebuilds when remote main moves.
+  assert.ok(launchPs1Text.includes('$mainBuilt'), 'main-built provenance logic must exist');
+  assert.ok(
+    launchPs1Text.includes("if ($LASTEXITCODE -ne 0) { throw 'The launcher build failed."),
+    'first-run build failure must abort before writing success markers',
+  );
+  assert.ok(launchPs1Text.includes('$BuildPinFile'), 'pin provenance marker must exist');
+  assert.ok(launchPs1Text.includes('$buildPin ='), 'build pin must be recorded after build');
+  assert.ok(launchPs1Text.includes('$pinBuilt'), 'pin-built provenance logic must exist');
+  assert.ok(
+    launchPs1Text.includes('$ExePath = $BinExe'),
+    'launcher must run the patched build directly',
+  );
+  assert.ok(
+    !launchPs1Text.includes("(Join-Path $PortableRoot 'Horizon-Offline.exe')"),
+    'root Horizon-Offline.exe must not be a launch candidate',
+  );
+  assert.ok(
+    launchPs1Text.includes('The portable patch file is missing or unreadable'),
+    'launcher must refuse a missing patch',
+  );
+  assert.ok(buildPs1Text.includes('$PinLine'), 'build script must guard an empty pin file');
+  assert.ok(buildPs1Text.includes('if ($null -ne $PinLine)'), 'build script must default an empty pin to empty');
+  assert.ok(launchPs1Text.includes('$needsBuild = $true'), 'missing patched build must require a build');
+  assert.ok(
+    launchPs1Text.includes('Refusing to launch a stale binary'),
+    'missing build script must refuse to launch a stale binary',
+  );
+  assert.ok(
+    launchPs1Text.includes('the patched horizon-launcher.exe was not produced'),
+    'build without the patched exe must refuse to launch',
+  );
+});
 test('host footprint audit reflects toggle states accurately across all 12 gate and portability controls', () => {
   const allOn = getHostFootprintAudit(DEFAULT_CONFIG);
   assert.equal(allOn.length, 12);

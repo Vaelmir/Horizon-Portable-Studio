@@ -39,36 +39,33 @@ export function UsbGuideView({ config }: UsbGuideViewProps) {
         <li className="min-w-0 border-t border-zinc-200 pt-4">
           <div className="flex items-center gap-2 text-xs font-semibold text-amber-700">
             <Terminal className="h-4 w-4" aria-hidden="true" />
-            <span>Step 02 · Build Patched Binary</span>
+            <span>Step 02 · Start One-Click Launcher</span>
           </div>
           <h3 className="mt-2 font-display text-base font-semibold text-zinc-900">
-            Compile with the included Rust patch
+            Build on first run, then launch
           </h3>
-          <p className="mt-1.5 text-sm leading-relaxed text-zinc-600">
-            On Windows, double-click <span className="font-mono text-xs text-zinc-900">Build-Portable-Binary.bat</span>{' '}
-            (requires <span className="font-mono text-xs text-zinc-900">git</span> and Rust{' '}
-            <span className="font-mono text-xs text-zinc-900">cargo</span>), or run{' '}
-            <span className="font-mono text-xs text-zinc-900">./build-portable-binary.sh</span> on Linux/macOS to
-            compile <span className="font-mono text-xs text-zinc-900">horizon-rust/horizon</span> with Microsoft
-            gates removed into <span className="font-mono text-xs text-zinc-900">{folder}/bin/</span> (also accepts{' '}
-            <span className="font-mono text-xs text-zinc-900">Horizon-Offline.exe</span>):
+<p className="mt-1.5 text-sm leading-relaxed text-zinc-600">
+            Run <span className="font-mono text-xs text-zinc-900">Launch-Horizon-Portable.bat</span> on Windows
+            (or <span className="font-mono text-xs text-zinc-900">./launch-horizon-portable.sh</span> on Linux/macOS).
+            The launcher checks for Git, Rust, and MSVC build tools, applies the portable patch, and builds the
+            launcher on first run. It then starts Horizon; later launches reuse the built binary and rebuild
+            when the patch, the tracked upstream revision (main or pin), or a build marker/binary changes.
           </p>
           <pre className="mt-3 overflow-x-auto rounded-lg border border-zinc-200 bg-zinc-50 p-3 font-mono text-xs text-zinc-800">
-            <code>{`# Windows (double-click or run)\n.\\Build-Portable-Binary.bat\n\n# Linux / macOS\n./build-portable-binary.sh`}</code>
+            <code>{`# Windows (double-click or run)\n.\\Launch-Horizon-Portable.bat\n\n# Linux / macOS\n./launch-horizon-portable.sh`}</code>
           </pre>
         </li>
 
         <li className="min-w-0 border-t border-zinc-200 pt-4">
           <div className="flex items-center gap-2 text-xs font-semibold text-amber-700">
             <ShieldCheck className="h-4 w-4" aria-hidden="true" />
-            <span>Step 03 · Launch Offline Anywhere</span>
+            <span>Step 03 · Run Offline Anywhere</span>
           </div>
           <h3 className="mt-2 font-display text-base font-semibold text-zinc-900">
-            Start through the sandboxed wrapper
+            Use the portable folder
           </h3>
           <p className="mt-1.5 text-sm leading-relaxed text-zinc-600">
-            Run <span className="font-mono text-xs text-zinc-900">Launch-Horizon-Portable.bat</span> (Windows) or{' '}
-            <span className="font-mono text-xs text-zinc-900">./launch-horizon-portable.sh</span> (Linux/macOS). It
+            Horizon runs from <span className="font-mono text-xs text-zinc-900">{folder}/</span>. The launcher
             updates <span className="font-mono text-xs text-zinc-900">data/location.json</span> for the active drive
             letter, sets <span className="font-mono text-xs text-zinc-900">HORIZON_OFFLINE_PLAYER</span>, pre-stages{' '}
             <span className="font-mono text-xs text-zinc-900">client.jar</span> and{' '}
@@ -78,11 +75,11 @@ export function UsbGuideView({ config }: UsbGuideViewProps) {
             <span className="font-mono text-xs text-zinc-900">{folder}/data/</span>.
           </p>
           <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50/70 p-2.5 text-xs text-amber-900 leading-normal">
-            <strong>Launcher not opening?</strong> If Horizon ever crashes or stops opening, double-click{' '}
-            <span className="font-mono font-medium">Reset-And-Clean-Locks.bat</span> (or run{' '}
-            <span className="font-mono font-medium">./reset-and-clean-locks.sh</span>). It kills any hanging background
-            processes (<span className="font-mono font-medium">Horizon-Offline.exe</span> /{' '}
-            <span className="font-mono font-medium">horizon-launcher.exe</span>) and wipes stale lock files.
+            <strong>Launcher not opening?</strong> The one-click launcher clears stale migration, location, and
+            root-lease gate locks at startup. Re-run{' '}
+            <span className="font-mono font-medium">Launch-Horizon-Portable.bat</span> (or{' '}
+            <span className="font-mono font-medium">./launch-horizon-portable.sh</span>). If Horizon still does not
+            open, extract a fresh ZIP and start again.
           </div>
         </li>
       </ol>
