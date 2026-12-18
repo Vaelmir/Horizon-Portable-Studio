@@ -19,6 +19,7 @@ import {
   verifyBundleIntegrity,
 } from './portableConfig.ts';
 import { buildZipArchive, loadMinecraftJarCatalog } from './zipBuilder.ts';
+import { assembleRustPatch } from './rustPatches.ts';
 
 test('validateConfig rejects empty username, bad folder names, bad MC version, and out-of-range memory', () => {
   // No default name: the player types one, and the empty default is refused.
@@ -472,4 +473,26 @@ test('host footprint audit reflects toggle states accurately across all 12 gate 
   assert.equal(prepItem?.active, false);
   const cliItem = gateLeftOn.find((item) => item.id === 'cli-and-mcp-offline');
   assert.equal(cliItem?.active, false);
+});
+
+test('owner-gate removal includes the offline launcher gate patch', () => {
+const gated = assembleRustPatch({
+    removeOwnerGate: true,
+    autoPrepareOnInstall: false,
+    disableKeychain: false,
+    blockRegistryAndShortcuts: false,
+    fallbackOfflineUsername: '',
+  });
+  const ungated = assembleRustPatch({
+    removeOwnerGate: false,
+    autoPrepareOnInstall: false,
+    disableKeychain: false,
+    blockRegistryAndShortcuts: false,
+    fallbackOfflineUsername: '',
+  });
+  assert.ok(gated.includes('launcher/src/launcher_play.rs'));
+  assert.ok(gated.includes('State::Offline'));
+  assert.ok(gated.includes('launcher/src/owner_page.rs'));
+  assert.ok(gated.includes('launcher/src/glass_home.rs'));
+  assert.ok(!ungated.includes('launcher/src/launcher_play.rs'));
 });
