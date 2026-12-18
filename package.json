@@ -10,7 +10,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "deploy": "vite build && wrangler pages deploy dist --project-name horizon-portable-studio"
+    "deploy": "vite build && wrangler pages deploy dist --project-name horizon-offline"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

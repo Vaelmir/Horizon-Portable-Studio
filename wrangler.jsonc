@@ -3,7 +3,7 @@
   // upstream release lookup) does not run there; the page falls back to its client-side
   // builder, which packages the generated files but cannot bundle Mojang jars or the
   // upstream launcher binary.
-  "name": "horizon-portable-studio",
+  "name": "horizon-offline",
   "pages_build_output_dir": "./dist",
   "compatibility_date": "2026-12-10"
 }
