@@ -494,5 +494,12 @@ const gated = assembleRustPatch({
   assert.ok(gated.includes('State::Offline'));
   assert.ok(gated.includes('launcher/src/owner_page.rs'));
   assert.ok(gated.includes('launcher/src/glass_home.rs'));
+  // A Java instance needs an offline player identity too: the launch gate alone still
+  // requires a Microsoft session for it (java_player_with -> NoOwner).
+  assert.ok(gated.includes('fn java_player_with'));
+  assert.ok(gated.includes('token: "offline"'));
+  // The patch is embedded text: mojibake from a lossy encoding round-trip corrupts the
+  // launcher's UI strings and the patch context.
+  assert.equal(gated.includes('â€'), false);
   assert.ok(!ungated.includes('launcher/src/launcher_play.rs'));
 });
