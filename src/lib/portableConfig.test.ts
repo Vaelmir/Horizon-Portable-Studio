@@ -500,6 +500,12 @@ const gated = assembleRustPatch({
   assert.ok(gated.includes('token: "offline"'));
   // The patch is embedded text: mojibake from a lossy encoding round-trip corrupts the
   // launcher's UI strings and the patch context.
-  assert.equal(gated.includes('â€'), false);
+assert.equal(gated.includes('â€'), false);
+  assert.ok(gated.includes('launcher/src/cli.rs'));
+  assert.ok(gated.includes('launcher/src/mcp.rs'));
+  assert.ok(gated.includes('launcher/src/glass_account.rs'));
   assert.ok(!ungated.includes('launcher/src/launcher_play.rs'));
+  assert.ok(!ungated.includes('launcher/src/cli.rs'));
+  assert.ok(!ungated.includes('launcher/src/mcp.rs'));
+  assert.ok(!ungated.includes('launcher/src/glass_account.rs'));
 });
