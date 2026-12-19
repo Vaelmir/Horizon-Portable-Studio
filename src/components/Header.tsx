@@ -1,4 +1,5 @@
 import { Download, Loader2 } from 'lucide-react';
+import { ThemeToggle } from './ThemeToggle.tsx';
 
 export type ActiveTab = 'builder' | 'tree' | 'audit' | 'guide';
 
@@ -25,15 +26,15 @@ export function Header({
   canDownload,
 }: HeaderProps) {
   return (
-    <header className="border-b border-zinc-200 bg-white">
-      <div className="mx-auto flex max-w-7xl items-center justify-between gap-8 px-4 py-3.5 sm:px-6">
+    <header className="border-b border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900">
+      <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 sm:gap-8 px-4 py-3.5 sm:px-6">
         <a
           href="#builder"
           onClick={(e) => {
             e.preventDefault();
             onSelectTab('builder');
           }}
-          className="font-display text-lg font-bold tracking-tight text-zinc-900 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-600 focus-visible:ring-offset-2 rounded"
+          className="font-display text-lg font-bold tracking-tight text-zinc-900 dark:text-zinc-100 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-600 dark:focus-visible:ring-amber-500 focus-visible:ring-offset-2 dark:ring-offset-zinc-900 rounded"
         >
           Horizon Portable
         </a>
@@ -47,10 +48,10 @@ export function Header({
                 type="button"
                 onClick={() => onSelectTab(item.id)}
                 aria-current={isActive ? 'page' : undefined}
-                className={`relative py-1 text-sm font-medium whitespace-nowrap shrink-0 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-600 focus-visible:ring-offset-2 rounded ${
+                className={`relative py-1 text-sm font-medium whitespace-nowrap shrink-0 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-600 dark:focus-visible:ring-amber-500 focus-visible:ring-offset-2 dark:ring-offset-zinc-900 rounded ${
                   isActive
-                    ? 'text-zinc-900 after:absolute after:inset-x-0 after:-bottom-3.5 after:h-0.5 after:bg-amber-600'
-                    : 'text-zinc-600 hover:text-zinc-900'
+                    ? 'text-zinc-900 dark:text-zinc-100 after:absolute after:inset-x-0 after:-bottom-3.5 after:h-0.5 after:bg-amber-600 dark:after:bg-amber-500'
+                    : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100'
                 }`}
               >
                 {item.label}
@@ -59,26 +60,28 @@ export function Header({
           })}
         </nav>
 
-        <div className="flex items-center shrink-0">
+        <div className="flex items-center gap-2 shrink-0">
+          <ThemeToggle />
           <button
             type="button"
             onClick={onDownload}
             disabled={!canDownload || isDownloading}
-            className="inline-flex items-center gap-2 rounded-lg bg-amber-600 px-4 py-2 text-sm font-semibold text-white transition-colors duration-150 hover:bg-amber-700 disabled:cursor-not-allowed disabled:bg-zinc-300 disabled:text-zinc-500 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-600 focus-visible:ring-offset-2"
+            aria-label={isDownloading ? 'Packaging ZIP' : 'Download ZIP'}
+            className="inline-flex items-center gap-2 rounded-lg bg-amber-600 dark:bg-amber-500 px-4 py-2 text-sm font-semibold text-white transition-colors duration-150 hover:bg-amber-700 dark:hover:bg-amber-400 disabled:cursor-not-allowed disabled:bg-zinc-300 dark:disabled:bg-zinc-700 disabled:text-zinc-500 dark:disabled:text-zinc-400 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-600 dark:focus-visible:ring-amber-500 focus-visible:ring-offset-2 dark:ring-offset-zinc-900"
           >
             {isDownloading ? (
               <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
             ) : (
               <Download className="h-4 w-4" aria-hidden="true" />
             )}
-            <span>{isDownloading ? 'Packaging...' : 'Download ZIP'}</span>
+            <span>{isDownloading ? 'Packaging...' : <span className="hidden sm:inline">Download ZIP</span>}</span>
           </button>
         </div>
       </div>
 
       <nav
         aria-label="Mobile sections"
-        className="flex md:hidden items-center gap-4 overflow-x-auto border-t border-zinc-100 px-4 py-2"
+        className="flex md:hidden items-center gap-4 overflow-x-auto border-t border-zinc-100 dark:border-zinc-900 px-4 py-2"
       >
         {NAV_ITEMS.map((item) => {
           const isActive = activeTab === item.id;
@@ -89,7 +92,7 @@ export function Header({
               onClick={() => onSelectTab(item.id)}
               aria-current={isActive ? 'page' : undefined}
               className={`py-1 text-sm font-medium whitespace-nowrap shrink-0 ${
-                isActive ? 'text-amber-700 underline underline-offset-4' : 'text-zinc-600'
+                isActive ? 'text-amber-700 dark:text-amber-400 underline underline-offset-4' : 'text-zinc-600 dark:text-zinc-400'
               }`}
             >
               {item.label}

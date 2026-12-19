@@ -176,20 +176,20 @@ export function ConfigPanel({
   };
 
   return (
-    <section aria-labelledby="config-heading" className="min-w-0 rounded-xl border border-zinc-200 bg-white p-4 sm:p-6">
-      <div className="flex items-start justify-between gap-4 border-b border-zinc-100 pb-4">
+    <section aria-labelledby="config-heading" className="min-w-0 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-4 sm:p-6">
+      <div className="flex items-start justify-between gap-4 border-b border-zinc-100 dark:border-zinc-900 pb-4">
         <div className="min-w-0">
-          <h2 id="config-heading" className="font-display text-lg font-semibold text-zinc-900">
+          <h2 id="config-heading" className="font-display text-lg font-semibold text-zinc-900 dark:text-zinc-100">
             Portable Bundle Configuration
           </h2>
-          <p className="mt-1 text-sm text-zinc-600">
+          <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
             Every generated config, launcher script, and patch stays strictly inside the unzipped directory.
           </p>
         </div>
         <button
           type="button"
           onClick={onReset}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-50 hover:text-zinc-900 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-600"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-300 transition-colors hover:bg-zinc-50 dark:hover:bg-zinc-900 hover:text-zinc-900 dark:hover:text-zinc-100 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-600 dark:focus-visible:ring-amber-500"
         >
           <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
           <span>Reset defaults</span>
@@ -199,7 +199,7 @@ export function ConfigPanel({
       <div className="mt-5 space-y-5">
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-[1.35fr_1fr]">
           <div className="min-w-0">
-            <label htmlFor="folder-name-input" className="block text-sm font-medium text-zinc-800">
+            <label htmlFor="folder-name-input" className="block text-sm font-medium text-zinc-800 dark:text-zinc-200">
               Unzipped Folder Name
             </label>
             <input
@@ -210,21 +210,21 @@ export function ConfigPanel({
               placeholder="horizon-launcher-portable"
               aria-invalid={Boolean(validation.errors.folderName)}
               aria-describedby={validation.errors.folderName ? 'folder-name-error' : 'folder-name-help'}
-              className="mt-1.5 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 font-mono text-sm text-zinc-900 focus:border-amber-600 focus:outline-none focus:ring-2 focus:ring-amber-600/20"
+              className="mt-1.5 w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 font-mono text-sm text-zinc-900 dark:text-zinc-100 focus:border-amber-600 dark:focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-600/20 dark:focus:ring-amber-500/20"
             />
             {validation.errors.folderName ? (
-              <p id="folder-name-error" className="mt-1 text-xs font-medium text-red-700">
+              <p id="folder-name-error" className="mt-1 text-xs font-medium text-red-700 dark:text-red-400">
                 {validation.errors.folderName}
               </p>
             ) : (
-              <p id="folder-name-help" className="mt-1 text-xs text-zinc-500">
+              <p id="folder-name-help" className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
                 Single directory inside the ZIP with zero loose root files.
               </p>
             )}
           </div>
 
           <div className="min-w-0">
-            <label htmlFor="offline-username-input" className="block text-sm font-medium text-zinc-800">
+            <label htmlFor="offline-username-input" className="block text-sm font-medium text-zinc-800 dark:text-zinc-200">
               Active Offline Identity
             </label>
             <input
@@ -237,32 +237,32 @@ export function ConfigPanel({
               aria-describedby={
                 validation.errors.offlineUsername ? 'offline-username-error' : 'offline-username-uuid'
               }
-              className="mt-1.5 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-amber-600 focus:outline-none focus:ring-2 focus:ring-amber-600/20"
+              className="mt-1.5 w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-sm text-zinc-900 dark:text-zinc-100 focus:border-amber-600 dark:focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-600/20 dark:focus:ring-amber-500/20"
             />
             {validation.errors.offlineUsername ? (
-              <p id="offline-username-error" className="mt-1 text-xs font-medium text-red-700">
+              <p id="offline-username-error" className="mt-1 text-xs font-medium text-red-700 dark:text-red-400">
                 {validation.errors.offlineUsername}
               </p>
             ) : (
-              <p id="offline-username-uuid" className="mt-1 truncate font-mono text-xs text-zinc-500 tabular-nums">
+              <p id="offline-username-uuid" className="mt-1 truncate font-mono text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
                 v3 UUID: {offlineUuid}
               </p>
             )}
           </div>
         </div>
 
-        <div className="rounded-xl border border-zinc-200 bg-zinc-50/70 p-4 space-y-3">
+        <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/70 p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 className="font-display text-sm font-semibold text-zinc-900 flex items-center gap-1.5">
-                <UserCheck className="h-4 w-4 text-amber-600" aria-hidden="true" />
+              <h3 className="font-display text-sm font-semibold text-zinc-900 dark:text-zinc-100 flex items-center gap-1.5">
+                <UserCheck className="h-4 w-4 text-amber-600 dark:text-amber-500" aria-hidden="true" />
                 <span>Local Offline Identities (accounts.json)</span>
               </h3>
-              <p className="mt-0.5 text-xs text-zinc-600">
-                Stored with <span className="font-mono text-zinc-900">&quot;kind&quot;: &quot;offline&quot;</span> and deterministic RFC-4122 v3 UUIDs — no Microsoft secrets fabricated.
+              <p className="mt-0.5 text-xs text-zinc-600 dark:text-zinc-400">
+                Stored with <span className="font-mono text-zinc-900 dark:text-zinc-100">&quot;kind&quot;: &quot;offline&quot;</span> and deterministic RFC-4122 v3 UUIDs — no Microsoft secrets fabricated.
               </p>
             </div>
-            <span className="font-mono text-xs text-zinc-600 tabular-nums">
+            <span className="font-mono text-xs text-zinc-600 dark:text-zinc-400 tabular-nums">
               {normalizedAccounts.length} local {normalizedAccounts.length === 1 ? 'profile' : 'profiles'}
             </span>
           </div>
@@ -286,24 +286,24 @@ export function ConfigPanel({
                 }
               }}
               placeholder="Add local username (e.g. Angkool, PlayerTwo)"
-              className="min-w-0 flex-1 rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-amber-600 focus:outline-none focus:ring-2 focus:ring-amber-600/20"
+              className="min-w-0 flex-1 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-sm text-zinc-900 dark:text-zinc-100 focus:border-amber-600 dark:focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-600/20 dark:focus:ring-amber-500/20"
             />
             <button
               type="button"
               onClick={handleAddAccount}
-              className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-zinc-900 px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-zinc-800 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-600"
+              className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-zinc-900 dark:bg-zinc-100 px-3.5 py-2 text-xs font-semibold text-white dark:text-zinc-900 transition-colors hover:bg-zinc-800 dark:hover:bg-zinc-200 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-600 dark:focus-visible:ring-amber-500"
             >
               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Add Local Account</span>
             </button>
           </div>
           {newAccountError && (
-            <p role="alert" className="text-xs font-medium text-red-700">
+            <p role="alert" className="text-xs font-medium text-red-700 dark:text-red-400">
               {newAccountError}
             </p>
           )}
 
-          <ul className="divide-y divide-zinc-200 rounded-lg border border-zinc-200 bg-white">
+          <ul className="divide-y divide-zinc-200 dark:divide-zinc-800 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900">
             {normalizedAccounts.map((acc) => {
               const isSelected = acc.uuid === activeAccount.uuid;
               return (
@@ -313,12 +313,12 @@ export function ConfigPanel({
                 >
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
-                      <span className="font-medium text-zinc-900 truncate">{acc.name}</span>
-                      <span className="rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-[11px] text-zinc-700">
+                      <span className="font-medium text-zinc-900 dark:text-zinc-100 truncate">{acc.name}</span>
+                      <span className="rounded bg-zinc-100 dark:bg-zinc-900 px-1.5 py-0.5 font-mono text-[11px] text-zinc-700 dark:text-zinc-300">
                         Offline
                       </span>
                     </div>
-                    <div className="font-mono text-[11px] text-zinc-500 truncate tabular-nums">
+                    <div className="font-mono text-[11px] text-zinc-500 dark:text-zinc-400 truncate tabular-nums">
                       {acc.uuid}
                     </div>
                   </div>
@@ -328,10 +328,10 @@ export function ConfigPanel({
                       onClick={() => handleSelectAccount(acc.uuid)}
                       aria-pressed={isSelected}
                       aria-label={isSelected ? `${acc.name} active` : `Switch to ${acc.name}`}
-                      className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-600 ${
+                      className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-600 dark:focus-visible:ring-amber-500 ${
                         isSelected
-                          ? 'bg-amber-600 text-white'
-                          : 'border border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50'
+                          ? 'bg-amber-600 dark:bg-amber-500 text-white'
+                          : 'border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-900'
                       }`}
                     >
                       {isSelected && <Check className="h-3 w-3" aria-hidden="true" />}
@@ -342,7 +342,7 @@ export function ConfigPanel({
                         type="button"
                         onClick={() => handleRemoveAccount(acc.uuid)}
                         aria-label={`Remove ${acc.name}`}
-                        className="inline-flex items-center rounded-md border border-zinc-200 bg-white p-1.5 text-zinc-500 transition-colors hover:border-red-200 hover:bg-red-50 hover:text-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600"
+                        className="inline-flex items-center rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-1.5 text-zinc-500 dark:text-zinc-400 transition-colors hover:border-red-200 dark:hover:border-red-900 hover:bg-red-50 dark:hover:bg-red-950 hover:text-red-700 dark:hover:text-red-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600 dark:focus-visible:ring-red-400"
                       >
                         <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                       </button>
@@ -356,14 +356,14 @@ export function ConfigPanel({
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <div className="min-w-0">
-            <label htmlFor="platform-select" className="block text-sm font-medium text-zinc-800">
+            <label htmlFor="platform-select" className="block text-sm font-medium text-zinc-800 dark:text-zinc-200">
               Target Launchers
             </label>
             <select
               id="platform-select"
               value={config.targetPlatform}
               onChange={(e) => updateField('targetPlatform', e.target.value as TargetPlatform)}
-              className="mt-1.5 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-amber-600 focus:outline-none focus:ring-2 focus:ring-amber-600/20"
+              className="mt-1.5 w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-sm text-zinc-900 dark:text-zinc-100 focus:border-amber-600 dark:focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-600/20 dark:focus:ring-amber-500/20"
             >
               <option value="all">All Platforms</option>
               <option value="windows-x64">Windows x64</option>
@@ -373,7 +373,7 @@ export function ConfigPanel({
           </div>
 
           <div className="min-w-0">
-            <label htmlFor="memory-input" className="block text-sm font-medium text-zinc-800">
+            <label htmlFor="memory-input" className="block text-sm font-medium text-zinc-800 dark:text-zinc-200">
               Memory Limit (MB)
             </label>
             <input
@@ -385,22 +385,22 @@ export function ConfigPanel({
               value={config.memoryMb}
               onChange={(e) => updateField('memoryMb', Number(e.target.value))}
               aria-invalid={Boolean(validation.errors.memoryMb)}
-              className="mt-1.5 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 font-mono text-sm text-zinc-900 tabular-nums focus:border-amber-600 focus:outline-none focus:ring-2 focus:ring-amber-600/20"
+              className="mt-1.5 w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 font-mono text-sm text-zinc-900 dark:text-zinc-100 tabular-nums focus:border-amber-600 dark:focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-600/20 dark:focus:ring-amber-500/20"
             />
             {validation.errors.memoryMb && (
-              <p className="mt-1 text-xs font-medium text-red-700">{validation.errors.memoryMb}</p>
+              <p className="mt-1 text-xs font-medium text-red-700 dark:text-red-400">{validation.errors.memoryMb}</p>
             )}
           </div>
 
           <div className="min-w-0">
-            <label htmlFor="graphics-select" className="block text-sm font-medium text-zinc-800">
+            <label htmlFor="graphics-select" className="block text-sm font-medium text-zinc-800 dark:text-zinc-200">
               Graphics Backend
             </label>
             <select
               id="graphics-select"
               value={config.graphicsApi}
               onChange={(e) => updateField('graphicsApi', e.target.value as GraphicsApi)}
-              className="mt-1.5 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-amber-600 focus:outline-none focus:ring-2 focus:ring-amber-600/20"
+              className="mt-1.5 w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-sm text-zinc-900 dark:text-zinc-100 focus:border-amber-600 dark:focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-600/20 dark:focus:ring-amber-500/20"
             >
               <option value="auto">Auto</option>
               <option value="dx12">DirectX 12 (Windows)</option>
@@ -410,18 +410,18 @@ export function ConfigPanel({
           </div>
         </div>
 
-        <div className="border-t border-zinc-100 pt-5">
+        <div className="border-t border-zinc-100 dark:border-zinc-900 pt-5">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h3 className="font-display text-sm font-semibold text-zinc-900">
+            <h3 className="font-display text-sm font-semibold text-zinc-900 dark:text-zinc-100">
               Minecraft Jar Target for Install &amp; Prepare
             </h3>
-            <span className="font-mono text-xs text-zinc-500 tabular-nums">
+            <span className="font-mono text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
               {catalog.length} versions indexed
             </span>
           </div>
           <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="min-w-0">
-              <label htmlFor="mc-search-input" className="block text-xs font-medium text-zinc-700">
+              <label htmlFor="mc-search-input" className="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
                 Filter Jar Catalog
               </label>
               <input
@@ -430,12 +430,12 @@ export function ConfigPanel({
                 value={versionQuery}
                 onChange={(e) => setVersionQuery(e.target.value)}
                 placeholder="Search version (e.g. 26.3, 1.21.11)..."
-                className="mt-1 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 font-mono text-sm text-zinc-900 focus:border-amber-600 focus:outline-none focus:ring-2 focus:ring-amber-600/20"
+                className="mt-1 w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 font-mono text-sm text-zinc-900 dark:text-zinc-100 focus:border-amber-600 dark:focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-600/20 dark:focus:ring-amber-500/20"
               />
             </div>
 
             <div className="min-w-0">
-              <label htmlFor="mc-version-select" className="block text-xs font-medium text-zinc-700">
+              <label htmlFor="mc-version-select" className="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
                 Default Target Version
               </label>
               <select
@@ -443,7 +443,7 @@ export function ConfigPanel({
                 value={config.minecraftVersion}
                 onChange={(e) => updateField('minecraftVersion', e.target.value)}
                 aria-invalid={Boolean(validation.errors.minecraftVersion)}
-                className="mt-1 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 font-mono text-sm text-zinc-900 focus:border-amber-600 focus:outline-none focus:ring-2 focus:ring-amber-600/20"
+                className="mt-1 w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 font-mono text-sm text-zinc-900 dark:text-zinc-100 focus:border-amber-600 dark:focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-600/20 dark:focus:ring-amber-500/20"
               >
                 {filteredJars.map((entry) => (
                   <option key={entry.version} value={entry.version}>
@@ -452,18 +452,18 @@ export function ConfigPanel({
                 ))}
               </select>
               {validation.errors.minecraftVersion && (
-                <p className="mt-1 text-xs font-medium text-red-700">{validation.errors.minecraftVersion}</p>
+                <p className="mt-1 text-xs font-medium text-red-700 dark:text-red-400">{validation.errors.minecraftVersion}</p>
               )}
             </div>
           </div>
           {selectedJar && (
-            <div className="mt-2.5 min-w-0 overflow-hidden rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 font-mono text-[11px] text-zinc-600 space-y-1">
+            <div className="mt-2.5 min-w-0 overflow-hidden rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 px-3 py-2 font-mono text-[11px] text-zinc-600 dark:text-zinc-400 space-y-1">
               <div className="truncate">
-                client.jar: <span className="text-zinc-900">{selectedJar.clientUrl}</span>
+                client.jar: <span className="text-zinc-900 dark:text-zinc-100">{selectedJar.clientUrl}</span>
               </div>
               <div className="truncate">
                 server.jar:{' '}
-                <span className="text-zinc-900">
+                <span className="text-zinc-900 dark:text-zinc-100">
                   {selectedJar.serverUrl || 'Not published for this legacy version'}
                 </span>
               </div>
@@ -471,21 +471,21 @@ export function ConfigPanel({
           )}
         </div>
 
-        <div className="border-t border-zinc-100 pt-5">
-          <h3 className="font-display text-sm font-semibold text-zinc-900">
+        <div className="border-t border-zinc-100 dark:border-zinc-900 pt-5">
+          <h3 className="font-display text-sm font-semibold text-zinc-900 dark:text-zinc-100">
             Microsoft Gate Removal &amp; Zero-Footprint Protections
           </h3>
-          <div className="mt-3 divide-y divide-zinc-100">
+          <div className="mt-3 divide-y divide-zinc-100 dark:divide-zinc-900">
             {GATE_AND_FOOTPRINT_TOGGLES.map((item) => {
               const checked = config[item.key];
               const switchId = `toggle-${item.key}`;
               return (
                 <div key={item.key} className="flex items-start justify-between gap-4 py-3 first:pt-1 last:pb-0">
                   <div className="min-w-0">
-                    <label htmlFor={switchId} className="block text-sm font-medium text-zinc-900 cursor-pointer">
+                    <label htmlFor={switchId} className="block text-sm font-medium text-zinc-900 dark:text-zinc-100 cursor-pointer">
                       {item.label}
                     </label>
-                    <p className="mt-0.5 text-xs leading-relaxed text-zinc-600">{item.detail}</p>
+                    <p className="mt-0.5 text-xs leading-relaxed text-zinc-600 dark:text-zinc-400">{item.detail}</p>
                   </div>
                   <button
                     id={switchId}
@@ -494,13 +494,13 @@ export function ConfigPanel({
                     aria-checked={checked}
                     aria-label={item.label}
                     onClick={() => updateField(item.key, !checked)}
-                    className={`relative mt-0.5 inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-600 focus-visible:ring-offset-2 ${
-                      checked ? 'bg-amber-600' : 'bg-zinc-300'
+                    className={`relative mt-0.5 inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-600 dark:focus-visible:ring-amber-500 focus-visible:ring-offset-2 dark:ring-offset-zinc-900 ${
+                      checked ? 'bg-amber-600 dark:bg-amber-500' : 'bg-zinc-300 dark:bg-zinc-700'
                     }`}
                   >
                     <span
                       aria-hidden="true"
-                      className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-sm transition-transform duration-150 ${
+                      className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white dark:bg-zinc-100 shadow-sm transition-transform duration-150 ${
                         checked ? 'translate-x-5' : 'translate-x-0'
                       }`}
                     />

@@ -199,7 +199,7 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-zinc-50 text-zinc-900 flex flex-col">
+    <div className="min-h-screen bg-zinc-50 dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 flex flex-col">
       <Header
         activeTab={activeTab}
         onSelectTab={setActiveTab}
@@ -209,11 +209,11 @@ export default function App() {
       />
 
       <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-8 sm:px-6 min-w-0">
-        <div className="border-b border-zinc-200 pb-6">
+        <div className="border-b border-zinc-200 dark:border-zinc-800 pb-6">
           <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
             <div className="max-w-2xl">
-              <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-zinc-600">
-                <FolderLock className="h-4 w-4 text-amber-600 shrink-0" aria-hidden="true" />
+              <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-zinc-600 dark:text-zinc-400">
+                <FolderLock className="h-4 w-4 text-amber-600 dark:text-amber-500 shrink-0" aria-hidden="true" />
                 <span>Zero-Footprint Portable Packager</span>
                 <span aria-hidden="true">·</span>
                 <span className="font-mono">horizon-rust/horizon</span>
@@ -224,31 +224,31 @@ export default function App() {
                   </>
                 )}
               </div>
-              <h1 className="mt-2 font-display text-3xl font-bold tracking-tight text-zinc-900 sm:text-4xl">
+              <h1 className="mt-2 font-display text-3xl font-bold tracking-tight text-zinc-900 dark:text-zinc-100 sm:text-4xl">
                 Build a self-contained offline Horizon Launcher ZIP
               </h1>
-              <p className="mt-2 text-base leading-relaxed text-zinc-600">
+              <p className="mt-2 text-base leading-relaxed text-zinc-600 dark:text-zinc-400">
                 Generate a portable USB folder with zero loose root files, sandboxed OS paths, and Microsoft ownership
                 gates stripped for air-gapped play.
               </p>
             </div>
 
-            <dl className="grid grid-cols-3 gap-6 border-t border-zinc-200 pt-4 lg:border-t-0 lg:pt-0">
+            <dl className="grid grid-cols-3 gap-6 border-t border-zinc-200 dark:border-zinc-800 pt-4 lg:border-t-0 lg:pt-0">
               <div>
-                <dt className="text-xs text-zinc-500">Root Files</dt>
-                <dd className="mt-0.5 font-mono text-lg font-semibold text-zinc-900 tabular-nums">
+                <dt className="text-xs text-zinc-500 dark:text-zinc-400">Root Files</dt>
+                <dd className="mt-0.5 font-mono text-lg font-semibold text-zinc-900 dark:text-zinc-100 tabular-nums">
                   {integrity.rootFileCount}
                 </dd>
               </div>
               <div>
-                <dt className="text-xs text-zinc-500">Bundle Entries</dt>
-                <dd className="mt-0.5 font-mono text-lg font-semibold text-zinc-900 tabular-nums">
+                <dt className="text-xs text-zinc-500 dark:text-zinc-400">Bundle Entries</dt>
+                <dd className="mt-0.5 font-mono text-lg font-semibold text-zinc-900 dark:text-zinc-100 tabular-nums">
                   {integrity.totalFiles}
                 </dd>
               </div>
               <div>
-                <dt className="text-xs text-zinc-500">Gates Neutralized</dt>
-                <dd className="mt-0.5 font-mono text-lg font-semibold text-zinc-900 tabular-nums">
+                <dt className="text-xs text-zinc-500 dark:text-zinc-400">Gates Neutralized</dt>
+                <dd className="mt-0.5 font-mono text-lg font-semibold text-zinc-900 dark:text-zinc-100 tabular-nums">
                   {activeProtections}/{auditItems.length}
                 </dd>
               </div>
@@ -259,9 +259,9 @@ export default function App() {
         {downloadError && (
           <div
             role="alert"
-            className="mt-6 flex items-center gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
+            className="mt-6 flex items-center gap-3 rounded-xl border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950 px-4 py-3 text-sm text-red-800 dark:text-red-300"
           >
-            <AlertCircle className="h-4 w-4 shrink-0 text-red-600" aria-hidden="true" />
+            <AlertCircle className="h-4 w-4 shrink-0 text-red-600 dark:text-red-400" aria-hidden="true" />
             <span>{downloadError}</span>
           </div>
         )}
@@ -269,19 +269,19 @@ export default function App() {
         {receipt && (
           <div
             role="status"
-            className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 text-sm text-emerald-950"
+            className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 dark:border-emerald-900 bg-emerald-50/70 dark:bg-emerald-950/70 px-4 py-3 text-sm text-emerald-950 dark:text-emerald-100"
           >
             <div className="flex items-center gap-2.5 min-w-0">
-              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700" aria-hidden="true" />
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700 dark:text-emerald-400" aria-hidden="true" />
               <span className="font-medium truncate">
                 Packaged <span className="font-mono">{receipt.filename}</span>
               </span>
-              <span className="hidden sm:inline text-emerald-700" aria-hidden="true">·</span>
-              <span className="hidden sm:inline font-mono text-xs text-emerald-800 tabular-nums">
+              <span className="hidden sm:inline text-emerald-700 dark:text-emerald-400" aria-hidden="true">·</span>
+              <span className="hidden sm:inline font-mono text-xs text-emerald-800 dark:text-emerald-300 tabular-nums">
                 {receipt.fileCount} files · {(receipt.sizeBytes / 1024).toFixed(1)} KB
               </span>
             </div>
-            <div className="font-mono text-xs text-emerald-800 truncate max-w-full">
+            <div className="font-mono text-xs text-emerald-800 dark:text-emerald-300 truncate max-w-full">
               SHA-256: {receipt.sha256}
             </div>
           </div>
@@ -322,14 +322,14 @@ export default function App() {
         </div>
       </main>
 
-      <footer className="border-t border-zinc-200 bg-white">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-4 text-xs text-zinc-500 sm:px-6">
+      <footer className="border-t border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-4 text-xs text-zinc-500 dark:text-zinc-400 sm:px-6">
           <span>Horizon Portable Studio · Self-contained USB archive builder</span>
           <a
             href="https://github.com/horizon-rust/horizon"
             target="_blank"
             rel="noreferrer"
-            className="font-medium text-zinc-700 hover:text-zinc-900 hover:underline"
+            className="font-medium text-zinc-700 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-zinc-100 hover:underline"
           >
             Upstream Repository
           </a>
